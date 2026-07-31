@@ -1,0 +1,10 @@
+{
+  "run_id": "20260730-061618",
+  "mode": "geometry",
+  "success": false,
+  "state": "SAFE_STOP",
+  "message": "integration test stop",
+  "elapsed_seconds": 2.197,
+  "finished_at": "2026-07-30T06:16:20.772799",
+  "plan": null
+}

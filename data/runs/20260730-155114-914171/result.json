@@ -1,0 +1,184 @@
+{
+  "run_id": "20260730-155114-914171",
+  "mode": "geometry",
+  "success": true,
+  "state": "DONE",
+  "message": "仿真执行完成，视觉方案已生成",
+  "elapsed_seconds": 13.364,
+  "finished_at": "2026-07-30T15:51:28.282951",
+  "plan": {
+    "mode": "geometry",
+    "score": 1.315,
+    "geometry_score": 1.315,
+    "texture_score": 0.0,
+    "fill_gap": 0.176,
+    "long_side_mm": 100.5,
+    "short_side_mm": 66.2,
+    "confidence": 0.268,
+    "candidate_count": 16,
+    "nodes": 3506,
+    "elapsed_ms": 8056,
+    "steps": [
+      {
+        "order": 1,
+        "piece_id": 2,
+        "source_mm": [
+          44.0,
+          77.6
+        ],
+        "target_mm": [
+          210.0,
+          110.9
+        ],
+        "source_px": [
+          92.0,
+          103.0
+        ],
+        "target_px": [
+          288.0,
+          147.0
+        ],
+        "target_points_px": [
+          [
+            247.0,
+            116.0
+          ],
+          [
+            277.0,
+            178.0
+          ],
+          [
+            364.0,
+            136.0
+          ]
+        ],
+        "rotation_degrees": -31.3,
+        "distance_mm": 169.3,
+        "shape_score": 0.0
+      },
+      {
+        "order": 2,
+        "piece_id": 3,
+        "source_mm": [
+          103.7,
+          130.8
+        ],
+        "target_mm": [
+          244.6,
+          127.3
+        ],
+        "source_px": [
+          160.0,
+          168.0
+        ],
+        "target_px": [
+          330.0,
+          167.0
+        ],
+        "target_points_px": [
+          [
+            365.0,
+            147.0
+          ],
+          [
+            357.0,
+            140.0
+          ],
+          [
+            277.0,
+            178.0
+          ],
+          [
+            336.0,
+            181.0
+          ]
+        ],
+        "rotation_degrees": 1.6,
+        "distance_mm": 141.0,
+        "shape_score": 0.0
+      },
+      {
+        "order": 3,
+        "piece_id": 4,
+        "source_mm": [
+          62.5,
+          174.7
+        ],
+        "target_mm": [
+          258.2,
+          85.2
+        ],
+        "source_px": [
+          109.0,
+          220.0
+        ],
+        "target_px": [
+          347.0,
+          117.0
+        ],
+        "target_points_px": [
+          [
+            247.0,
+            99.0
+          ],
+          [
+            275.0,
+            121.0
+          ],
+          [
+            364.0,
+            136.0
+          ],
+          [
+            364.0,
+            101.0
+          ]
+        ],
+        "rotation_degrees": -42.2,
+        "distance_mm": 215.1,
+        "shape_score": 0.0
+      },
+      {
+        "order": 4,
+        "piece_id": 1,
+        "source_mm": [
+          102.5,
+          52.3
+        ],
+        "target_mm": [
+          184.0,
+          121.3
+        ],
+        "source_px": [
+          162.0,
+          74.0
+        ],
+        "target_px": [
+          257.0,
+          159.0
+        ],
+        "target_points_px": [
+          [
+            250.0,
+            171.0
+          ],
+          [
+            271.0,
+            166.0
+          ],
+          [
+            253.0,
+            128.0
+          ],
+          [
+            243.0,
+            150.0
+          ]
+        ],
+        "rotation_degrees": -147.6,
+        "distance_mm": 106.9,
+        "shape_score": 0.0
+      }
+    ]
+  }
+}

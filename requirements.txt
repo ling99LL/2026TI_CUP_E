@@ -1,0 +1,10 @@
+# Jetson Ubuntu 20.04 system packages (install with apt, not opencv-python):
+#   python3-flask python3-yaml python3-serial python3-numpy
+#
+# OpenCV must use the Jetson-compatible system build.  The service prepends
+# /usr/lib/python3/dist-packages so the known-bad /usr/local NumPy wheel does
+# not shadow the ARM64 system package.
+Flask==1.1.1
+PyYAML==5.3.1
+pyserial==3.4
+

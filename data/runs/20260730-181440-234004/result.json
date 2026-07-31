@@ -1,0 +1,10 @@
+{
+  "run_id": "20260730-181440-234004",
+  "mode": "geometry",
+  "success": false,
+  "state": "SAFE_STOP",
+  "message": "time limit exceeded",
+  "elapsed_seconds": 120.04,
+  "finished_at": "2026-07-30T18:16:40.275041",
+  "plan": null
+}

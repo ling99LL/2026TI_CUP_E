@@ -1,0 +1,115 @@
+{
+  "run_id": "20260731-021320-063433",
+  "mode": "geometry",
+  "success": true,
+  "state": "DONE",
+  "message": "仿真执行完成，视觉方案已生成",
+  "elapsed_seconds": 4.273,
+  "finished_at": "2026-07-31T02:13:24.342565",
+  "plan": {
+    "mode": "geometry",
+    "score": 0.157,
+    "geometry_score": 0.157,
+    "texture_score": 0.0,
+    "fill_gap": 0.029,
+    "long_side_mm": 104.3,
+    "short_side_mm": 75.6,
+    "confidence": 0.855,
+    "candidate_count": 1,
+    "nodes": 2,
+    "elapsed_ms": 199,
+    "fusion_frames": 10,
+    "steps": [
+      {
+        "order": 1,
+        "piece_id": 1,
+        "source_mm": [
+          65.2,
+          55.2
+        ],
+        "target_mm": [
+          213.6,
+          130.4
+        ],
+        "source_px": [
+          115.0,
+          87.0
+        ],
+        "target_px": [
+          295.0,
+          168.0
+        ],
+        "target_points_px": [
+          [
+            352.0,
+            198.0
+          ],
+          [
+            352.0,
+            178.0
+          ],
+          [
+            291.0,
+            118.0
+          ],
+          [
+            317.0,
+            73.0
+          ],
+          [
+            256.0,
+            77.0
+          ],
+          [
+            263.0,
+            202.0
+          ]
+        ],
+        "rotation_degrees": 156.6,
+        "distance_mm": 166.3,
+        "shape_score": 0.0
+      },
+      {
+        "order": 2,
+        "piece_id": 2,
+        "source_mm": [
+          108.7,
+          108.0
+        ],
+        "target_mm": [
+          240.6,
+          88.1
+        ],
+        "source_px": [
+          168.0,
+          147.0
+        ],
+        "target_px": [
+          325.0,
+          115.0
+        ],
+        "target_points_px": [
+          [
+            319.0,
+            75.0
+          ],
+          [
+            294.0,
+            121.0
+          ],
+          [
+            352.0,
+            178.0
+          ],
+          [
+            347.0,
+            74.0
+          ]
+        ],
+        "rotation_degrees": -14.7,
+        "distance_mm": 133.4,
+        "shape_score": 0.0
+      }
+    ]
+  }
+}

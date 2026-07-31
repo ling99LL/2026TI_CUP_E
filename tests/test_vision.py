@@ -1,0 +1,316 @@
+import unittest
+
+import cv2
+import numpy as np
+
+from puzzle.vision import VisionPipeline
+
+
+class PaperOrientationTests(unittest.TestCase):
+    def make_pipeline(self, orientation):
+        pipeline = VisionPipeline.__new__(VisionPipeline)
+        pipeline.vision_config = {
+            "paper_black_max": 120,
+            "paper_min_area_ratio": 0.15,
+            "paper_max_area_ratio": 0.96,
+            "paper_aspect_tolerance": 0.20,
+            "paper_min_rectangularity": 0.80,
+            "paper_orientation_min_axis_ratio": 1.08,
+            "paper_open_kernel": 3,
+            "paper_close_kernel": 5,
+            "paper_close_iterations": 1,
+            "paper_lock_enabled": True,
+            "paper_lock_stable_frames": 3,
+            "paper_lock_corner_tolerance_px": 3.0,
+            "piece_white_min": 155,
+            "piece_paper_inner_margin_px": 5,
+            "piece_open_kernel": 3,
+            "piece_open_iterations": 1,
+            "piece_close_kernel": 0,
+            "piece_close_iterations": 0,
+            "piece_min_area_ratio": 0.0025,
+            "piece_max_area_ratio": 0.20,
+            "piece_max_area_ratio_fixed": 0.08,
+            "polygon_epsilon_ratio": 0.018,
+            "min_vertices": 3,
+            "max_vertices": 8,
+        }
+        pipeline.paper_config = {
+            "short_mm": 210.0,
+            "long_mm": 297.0,
+            "orientation": orientation,
+        }
+        pipeline.fixed_config = {"expected_pieces": 4}
+        return pipeline
+
+    @staticmethod
+    def make_frame(width, height):
+        frame = np.full((540, 960, 3), 235, dtype=np.uint8)
+        center_x = frame.shape[1] // 2
+        center_y = frame.shape[0] // 2
+        x0 = center_x - width // 2
+        y0 = center_y - height // 2
+        cv2.rectangle(
+            frame,
+            (x0, y0),
+            (x0 + width, y0 + height),
+            (20, 20, 20),
+            -1,
+        )
+        return frame
+
+    def test_portrait_configuration_accepts_only_vertical_a4(self):
+        pipeline = self.make_pipeline("portrait")
+        portrait = self.make_frame(280, 396)
+        landscape = self.make_frame(396, 280)
+        self.assertIsNotNone(pipeline._detect_paper(portrait))
+        self.assertIsNone(pipeline._detect_paper(landscape))
+
+    def test_landscape_configuration_accepts_only_horizontal_a4(self):
+        pipeline = self.make_pipeline("landscape")
+        portrait = self.make_frame(280, 396)
+        landscape = self.make_frame(396, 280)
+        self.assertIsNone(pipeline._detect_paper(portrait))
+        self.assertIsNotNone(pipeline._detect_paper(landscape))
+
+    def test_landscape_left_source_projects_left_of_target(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.paper_config.update(
+            {
+                "source_region": "left",
+                "split_fraction": 0.5,
+                "inner_margin_fraction": 0.025,
+            }
+        )
+        paper = pipeline._detect_paper(self.make_frame(396, 280))
+        regions = pipeline._regions(paper)
+        source_center_x = sum(point[0] for point in regions["source_px"]) / 4.0
+        target_center_x = sum(point[0] for point in regions["goal_px"]) / 4.0
+        self.assertEqual(regions["split_axis"], "x")
+        self.assertLess(source_center_x, target_center_x)
+        self.assertGreater(regions["goal_center_mm"][0], 148.5)
+
+    def test_source_region_can_expand_to_paper_and_split_edges(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.paper_config.update(
+            {
+                "source_region": "left",
+                "split_fraction": 0.5,
+                "inner_margin_fraction": 0.025,
+                "source_outer_margin_mm": 2.0,
+                "source_split_margin_mm": 1.5,
+                "goal_split_margin_mm": 1.5,
+            }
+        )
+        paper = pipeline._detect_paper(self.make_frame(396, 280))
+        regions = pipeline._regions(paper)
+        self.assertAlmostEqual(regions["source_mm"][0][0], 2.0)
+        self.assertAlmostEqual(regions["source_mm"][1][0], 147.0)
+        self.assertAlmostEqual(regions["goal_mm"][0][0], 150.0)
+        self.assertAlmostEqual(regions["source_mm"][0][1], 2.0)
+        self.assertAlmostEqual(regions["source_mm"][2][1], 208.0)
+
+    def test_locked_paper_ignores_attached_external_black_object(self):
+        pipeline = self.make_pipeline("landscape")
+        frame = self.make_frame(396, 280)
+        paper = None
+        for _ in range(3):
+            paper = pipeline._detect_paper(frame)
+        self.assertIsNotNone(paper)
+        original_quad = paper["quad"].copy()
+
+        cluttered = frame.copy()
+        cv2.rectangle(
+            cluttered,
+            (678, 258),
+            (820, 278),
+            (20, 20, 20),
+            -1,
+        )
+        tracked = pipeline._detect_paper(cluttered)
+        self.assertIsNotNone(tracked)
+        self.assertLess(
+            float(np.max(np.abs(tracked["quad"] - original_quad))),
+            0.01,
+        )
+
+    def test_k230_style_gray_mask_detects_four_white_pieces(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.paper_config.update(
+            {
+                "source_region": "left",
+                "split_fraction": 0.5,
+                "inner_margin_fraction": 0.025,
+            }
+        )
+        frame = np.full((540, 960, 3), 225, dtype=np.uint8)
+        cv2.rectangle(frame, (180, 60), (780, 480), (45, 60, 70), -1)
+        pieces = [
+            [(220, 100), (400, 112), (285, 190)],
+            [(225, 220), (295, 216), (270, 258), (235, 262)],
+            [(210, 300), (418, 275), (430, 338), (235, 355)],
+            [(250, 382), (432, 390), (400, 438), (305, 445)],
+        ]
+        for points in pieces:
+            cv2.fillPoly(
+                frame,
+                [np.asarray(points, dtype=np.int32).reshape((-1, 1, 2))],
+                (245, 245, 245),
+            )
+
+        paper = pipeline._detect_paper(frame)
+        self.assertIsNotNone(paper)
+        regions = pipeline._regions(paper)
+        detections, mask = pipeline._detect_pieces(
+            frame,
+            paper,
+            regions,
+            "fixed",
+        )
+        self.assertEqual(len(detections), 4)
+        self.assertGreater(cv2.countNonZero(mask), 0)
+        self.assertEqual(
+            sorted(detection["vertices"] for detection in detections),
+            [3, 4, 4, 4],
+        )
+
+    def test_unknown_geometry_ignores_ambiguous_box_angle(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.vision_config.update(
+            {
+                "stable_frames": 1,
+                "stable_center_mm": 1.0,
+                "stable_area_ratio": 0.065,
+                "stable_pick_mm": 3.0,
+                "stable_angle_degrees": 2.0,
+            }
+        )
+        pipeline.previous_detections = [
+            {
+                "center_mm": (50.0 + index * 20.0, 60.0),
+                "area_mm2": 1000.0,
+                "pick_mm": (50.0 + index * 20.0, 60.0),
+                "angle_degrees": 0.0,
+                "vertices": 5,
+            }
+            for index in range(4)
+        ]
+        pipeline.stable_counter = 0
+        detections = [
+            {
+                "center_mm": (50.2 + index * 20.0, 60.1),
+                "area_mm2": 1010.0,
+                "pick_mm": (50.0 + index * 20.0, 60.0),
+                "angle_degrees": 21.0 if index == 0 else 0.0,
+                "vertices": 5,
+            }
+            for index in range(4)
+        ]
+        self.assertTrue(
+            pipeline._update_stability(detections, "geometry")
+        )
+
+        pipeline.previous_detections[0]["angle_degrees"] = 0.0
+        pipeline.stable_counter = 0
+        self.assertFalse(
+            pipeline._update_stability(detections, "fixed")
+        )
+
+    def test_stable_frames_are_fused_before_planning(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.paper_config.update(
+            {
+                "source_region": "left",
+                "split_fraction": 0.5,
+                "inner_margin_fraction": 0.025,
+            }
+        )
+        pipeline.verification_config = {}
+        pipeline.detect_fps = 0.0
+        frame = self.make_frame(396, 280)
+        cv2.fillPoly(
+            frame,
+            [
+                np.asarray(
+                    [(330, 190), (450, 210), (365, 275)],
+                    dtype=np.int32,
+                ).reshape((-1, 1, 2))
+            ],
+            (245, 245, 245),
+        )
+        paper = pipeline._detect_paper(frame)
+        regions = pipeline._regions(paper)
+        detections, _ = pipeline._detect_pieces(
+            frame,
+            paper,
+            regions,
+            "geometry",
+        )
+        self.assertEqual(len(detections), 1)
+        samples = [
+            {
+                "frame": frame.copy(),
+                "paper": paper,
+                "regions": regions,
+                "detections": detections,
+            }
+            for _ in range(10)
+        ]
+        fused = pipeline.fuse_stable_results(
+            samples,
+            "geometry",
+        )
+        self.assertIsNotNone(fused)
+        self.assertEqual(fused["fusion_frames"], 10)
+        self.assertEqual(len(fused["detections"]), 1)
+
+    def test_target_mask_verification_accepts_match_and_rejects_blank(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.verification_config = {
+            "mask_tolerance_px": 2,
+            "roi_margin_px": 8,
+            "min_coverage": 0.88,
+            "min_precision": 0.80,
+            "max_centroid_error_mm": 4.0,
+        }
+        paper = {
+            "pixel_to_mm": np.eye(3, dtype=np.float32),
+        }
+        plan = {
+            "steps": [
+                {
+                    "order": 1,
+                    "target_points_px": [
+                        [30, 25],
+                        [80, 25],
+                        [80, 65],
+                        [30, 65],
+                    ],
+                }
+            ]
+        }
+        expected = pipeline._expected_target_mask(
+            (100, 120),
+            plan,
+            1,
+        )
+        matched = pipeline.verify_target_masks(
+            [expected.copy() for _ in range(5)],
+            paper,
+            plan,
+            1,
+        )
+        self.assertTrue(matched["passed"])
+        self.assertGreater(matched["coverage"], 0.99)
+
+        blank = pipeline.verify_target_masks(
+            [np.zeros_like(expected) for _ in range(5)],
+            paper,
+            plan,
+            1,
+        )
+        self.assertFalse(blank["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

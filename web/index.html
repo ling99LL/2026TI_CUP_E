@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0b0f0e" />
+    <meta
+      name="description"
+      content="Jetson Nano 拼图装置实时视觉、任务选择与执行控制台"
+    />
+    <title>拼图装置 · Jetson Nano</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="ambient-grid" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <div>
+          <div class="eyebrow">2026 TI CUP · E 题</div>
+          <h1>拼图装置 <span>PUZZLE ASSEMBLY</span></h1>
+        </div>
+      </div>
+
+      <div class="topbar-center" aria-label="当前系统状态">
+        <span class="status-pill waiting" id="global-status">
+          <i></i><span id="global-status-text">正在连接</span>
+        </span>
+        <span class="mode-chip" id="motion-mode">MOTION / --</span>
+      </div>
+
+      <div class="clock-block">
+        <div class="clock-label">TIME BUDGET</div>
+        <div class="clock-value" id="countdown">02:00.0</div>
+        <div class="clock-track"><span id="clock-progress"></span></div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="vision-column" aria-label="实时视觉区">
+        <article class="panel vision-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="section-index">01</span>
+              <div>
+                <h2>实时视觉</h2>
+                <p>LIVE VISION / C → P → M</p>
+              </div>
+            </div>
+            <div class="camera-meta">
+              <span class="health-dot" id="camera-dot"></span>
+              <span id="camera-label">CAMERA --</span>
+              <span class="divider"></span>
+              <span id="camera-fps">0.0 FPS</span>
+            </div>
+          </div>
+
+          <div class="camera-stage" id="camera-stage">
+            <img
+              id="camera-stream"
+              src="/api/v1/preview.mjpg"
+              alt="Jetson 摄像头实时画面及视觉算法叠加"
+            />
+            <div class="camera-corners" aria-hidden="true">
+              <i></i><i></i><i></i><i></i>
+            </div>
+            <div class="scan-line" aria-hidden="true"></div>
+            <div class="camera-overlay-top">
+              <span><b class="legend source"></b>源区域 / SOURCE</span>
+              <span><b class="legend target"></b>目标区域 / TARGET</span>
+              <span><b class="legend pickup"></b>抓取点 / PICK</span>
+            </div>
+            <div class="camera-offline" id="camera-offline" hidden>
+              <strong>视觉信号中断</strong>
+              <span>正在重新连接 /dev/video0</span>
+            </div>
+          </div>
+        </article>
+
+        <div class="metric-strip" aria-label="算法指标">
+          <article class="metric-card">
+            <div class="metric-name">检测碎片 <span>PIECES</span></div>
+            <div class="metric-value"><b id="metric-pieces">0</b><small>/ 4</small></div>
+            <div class="metric-foot" id="metric-stability">等待工作区</div>
+          </article>
+          <article class="metric-card">
+            <div class="metric-name">几何评分 <span>GEOMETRY</span></div>
+            <div class="metric-value"><b id="metric-geometry">—</b></div>
+            <div class="metric-foot">越低越优</div>
+          </article>
+          <article class="metric-card">
+            <div class="metric-name">纹理评分 <span>TEXTURE</span></div>
+            <div class="metric-value"><b id="metric-texture">—</b></div>
+            <div class="metric-foot" id="texture-foot">仅纹理模式启用</div>
+          </article>
+          <article class="metric-card accent">
+            <div class="metric-name">规划耗时 <span>PLANNER</span></div>
+            <div class="metric-value"><b id="metric-plan-time">—</b><small>ms</small></div>
+            <div class="metric-foot" id="metric-candidates">候选 —</div>
+          </article>
+        </div>
+
+        <article class="panel telemetry-panel">
+          <div class="telemetry-heading">
+            <h2>执行遥测</h2>
+            <span id="run-id">RUN / STANDBY</span>
+          </div>
+          <div class="telemetry-content">
+            <div class="detection-list" id="detection-list">
+              <div class="empty-row">等待检测碎片</div>
+            </div>
+            <div class="event-log" id="event-log" aria-live="polite">
+              <div class="event-row muted">
+                <time>--:--:--</time><span>正在连接 Jetson 服务</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <aside class="control-column" aria-label="任务与执行控制">
+        <article class="panel task-panel">
+          <div class="panel-heading compact">
+            <div>
+              <span class="section-index">02</span>
+              <div>
+                <h2>选择任务</h2>
+                <p>SELECT MISSION</p>
+              </div>
+            </div>
+            <span class="keyboard-hint">1 / 2 / 3</span>
+          </div>
+
+          <div class="task-list" role="radiogroup" aria-label="拼图任务">
+            <button class="task-card selected" data-mode="fixed" role="radio" aria-checked="true" disabled>
+              <span class="task-number">01</span>
+              <span class="task-copy">
+                <strong>固定四片</strong>
+                <small>100 × 60 mm 模板配准</small>
+              </span>
+              <span class="task-score">50<span>分</span></span>
+            </button>
+            <button class="task-card" data-mode="geometry" role="radio" aria-checked="false" disabled>
+              <span class="task-number">02</span>
+              <span class="task-copy">
+                <strong>未知纯白</strong>
+                <small>动态 1–4 片几何搜索</small>
+              </span>
+              <span class="task-score">20<span>分</span></span>
+            </button>
+            <button class="task-card" data-mode="texture" role="radio" aria-checked="false" disabled>
+              <span class="task-number">03</span>
+              <span class="task-copy">
+                <strong>扑克牌纹理</strong>
+                <small>几何 + Lab / 梯度连续性</small>
+              </span>
+              <span class="task-score">30<span>分</span></span>
+            </button>
+          </div>
+        </article>
+
+        <article class="panel action-panel">
+          <div class="selected-mission">
+            <span>当前任务</span>
+            <strong id="selected-task-name">固定四片 · 100 × 60 mm</strong>
+          </div>
+          <button class="primary-action" id="start-button" disabled>
+            <span class="action-icon" aria-hidden="true">▶</span>
+            <span><strong>开始执行</strong><small>START MISSION · SPACE</small></span>
+          </button>
+          <div class="secondary-actions">
+            <button class="danger-action" id="stop-button" disabled>
+              <span aria-hidden="true">■</span> 安全停止
+            </button>
+            <button id="reset-button" disabled><span aria-hidden="true">↺</span> 复位</button>
+            <button id="background-button" disabled><span aria-hidden="true">◎</span> 采集背景</button>
+          </div>
+        </article>
+
+        <article class="panel state-panel">
+          <div class="state-summary">
+            <div>
+              <span>STATE MACHINE</span>
+              <strong id="state-name">系统启动</strong>
+            </div>
+            <span class="state-code" id="state-code">BOOT</span>
+          </div>
+          <p class="state-message" id="state-message">正在初始化视觉系统</p>
+          <div class="mission-progress">
+            <span id="progress-fill"></span>
+          </div>
+          <ol class="state-rail" id="state-rail">
+            <li data-state="EXPOSURE_SETTLE"><i></i><span>曝光</span></li>
+            <li data-state="DETECT_STABLE"><i></i><span>检测</span></li>
+            <li data-state="PLAN"><i></i><span>规划</span></li>
+            <li data-state="EXECUTE"><i></i><span>执行</span></li>
+            <li data-state="FINAL_VERIFY"><i></i><span>复检</span></li>
+            <li data-state="DONE"><i></i><span>完成</span></li>
+          </ol>
+        </article>
+
+        <article class="panel plan-panel">
+          <div class="plan-heading">
+            <div>
+              <h2>动作序列</h2>
+              <p id="plan-size">等待规划</p>
+            </div>
+            <span id="plan-confidence">CONF —</span>
+          </div>
+          <div class="step-list" id="step-list">
+            <div class="empty-plan">
+              <span>＋</span>
+              <p>稳定检测后自动生成搬运路径</p>
+            </div>
+          </div>
+          <div class="hardware-strip">
+            <span><i id="serial-dot"></i><b id="serial-state">STM32 / SIM</b></span>
+            <span id="temperature">TEMP / --</span>
+            <span id="disk-free">DISK / --</span>
+          </div>
+        </article>
+      </aside>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <dialog id="background-dialog">
+      <form method="dialog">
+        <span class="dialog-index">CAL / 01</span>
+        <h2>采集空工作区背景</h2>
+        <p>请移走全部碎片和机械头，只保留完整黑色 A4 工作区。背景图会用于扑克牌花纹和非白色碎片分割。</p>
+        <div class="dialog-actions">
+          <button value="cancel">取消</button>
+          <button value="confirm" class="confirm">确认采集</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/assets/app.js" defer></script>
+  </body>
+</html>

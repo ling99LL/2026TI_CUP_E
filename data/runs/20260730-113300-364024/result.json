@@ -1,0 +1,10 @@
+{
+  "run_id": "20260730-113300-364024",
+  "mode": "fixed",
+  "success": false,
+  "state": "SAFE_STOP",
+  "message": "任务01仿真测试：连续规划失败，自动安全停止",
+  "elapsed_seconds": 12.042,
+  "finished_at": "2026-07-30T11:33:12.409028",
+  "plan": null
+}

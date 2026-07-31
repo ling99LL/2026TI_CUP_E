@@ -1,0 +1,5 @@
+{"id":312,"time":"02:10:10","timestamp":1785456610.9207897,"level":"info","message":"任务完成 → 曝光稳定","details":{"from":"DONE","to":"EXPOSURE_SETTLE","message":"等待遮挡移除后的曝光稳定"},"state":"EXPOSURE_SETTLE","run_id":"20260731-021010-897532"}
+{"id":313,"time":"02:10:10","timestamp":1785456610.9212508,"level":"info","message":"任务计时开始","details":{"run_id":"20260731-021010-897532","mode":"geometry"},"state":"EXPOSURE_SETTLE","run_id":"20260731-021010-897532"}
+{"id":314,"time":"02:10:11","timestamp":1785456611.4615963,"level":"info","message":"曝光稳定 → 连续采样","details":{"from":"EXPOSURE_SETTLE","to":"CAPTURE_BURST","message":"连续采样确认场景"},"state":"CAPTURE_BURST","run_id":"20260731-021010-897532"}
+{"id":315,"time":"02:10:11","timestamp":1785456611.7386951,"level":"info","message":"连续采样 → 碎片稳定检测","details":{"from":"CAPTURE_BURST","to":"DETECT_STABLE","message":"等待碎片稳定"},"state":"DETECT_STABLE","run_id":"20260731-021010-897532"}
+{"id":316,"time":"02:10:49","timestamp":1785456649.8271976,"level":"warning","message":"碎片稳定检测 → 安全停止","details":{"from":"DETECT_STABLE","to":"SAFE_STOP","message":"网页安全停止"},"state":"SAFE_STOP","run_id":"20260731-021010-897532"}

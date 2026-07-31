@@ -1,0 +1,10 @@
+{
+  "run_id": "20260730-102914-151403",
+  "mode": "fixed",
+  "success": false,
+  "state": "SAFE_STOP",
+  "message": "网页安全停止",
+  "elapsed_seconds": 92.29,
+  "finished_at": "2026-07-30T10:30:46.442101",
+  "plan": null
+}

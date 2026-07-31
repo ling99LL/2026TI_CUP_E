@@ -1,0 +1,27 @@
+[Unit]
+Description=Jetson Nano Puzzle Assembly System
+After=local-fs.target
+StartLimitIntervalSec=30
+StartLimitBurst=4
+
+[Service]
+Type=simple
+User=jetson
+Group=jetson
+SupplementaryGroups=video dialout
+WorkingDirectory=/home/jetson/jetson_puzzle
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONPATH=/usr/lib/python3/dist-packages
+Environment=PYTHONNOUSERSITE=1
+ExecStart=/usr/bin/python3 /home/jetson/jetson_puzzle/main.py
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=8
+KillSignal=SIGINT
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/home/jetson/jetson_puzzle/data
+
+[Install]
+WantedBy=multi-user.target

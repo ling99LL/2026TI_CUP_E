@@ -1,0 +1,10 @@
+{
+  "run_id": "20260730-071111-875318",
+  "mode": "fixed",
+  "success": false,
+  "state": "SAFE_STOP",
+  "message": "time limit exceeded",
+  "elapsed_seconds": 120.049,
+  "finished_at": "2026-07-30T07:13:11.931508",
+  "plan": null
+}

@@ -1,0 +1,107 @@
+{
+  "run_id": "20260731-021339-061590",
+  "mode": "geometry",
+  "success": true,
+  "state": "DONE",
+  "message": "仿真执行完成，视觉方案已生成",
+  "elapsed_seconds": 4.152,
+  "finished_at": "2026-07-31T02:13:43.218319",
+  "plan": {
+    "mode": "geometry",
+    "score": 0.126,
+    "geometry_score": 0.126,
+    "texture_score": 0.0,
+    "fill_gap": 0.018,
+    "long_side_mm": 107.4,
+    "short_side_mm": 73.0,
+    "confidence": 0.882,
+    "candidate_count": 1,
+    "nodes": 2,
+    "elapsed_ms": 45,
+    "fusion_frames": 10,
+    "steps": [
+      {
+        "order": 1,
+        "piece_id": 1,
+        "source_mm": [
+          62.5,
+          61.0
+        ],
+        "target_mm": [
+          214.6,
+          130.5
+        ],
+        "source_px": [
+          112.0,
+          94.0
+        ],
+        "target_px": [
+          296.0,
+          168.0
+        ],
+        "target_points_px": [
+          [
+            260.0,
+            109.0
+          ],
+          [
+            264.0,
+            203.0
+          ],
+          [
+            352.0,
+            200.0
+          ],
+          [
+            349.0,
+            160.0
+          ]
+        ],
+        "rotation_degrees": -128.1,
+        "distance_mm": 167.2,
+        "shape_score": 0.0
+      },
+      {
+        "order": 2,
+        "piece_id": 2,
+        "source_mm": [
+          89.0,
+          152.7
+        ],
+        "target_mm": [
+          233.7,
+          78.5
+        ],
+        "source_px": [
+          146.0,
+          202.0
+        ],
+        "target_px": [
+          316.0,
+          104.0
+        ],
+        "target_points_px": [
+          [
+            259.0,
+            75.0
+          ],
+          [
+            259.0,
+            109.0
+          ],
+          [
+            350.0,
+            160.0
+          ],
+          [
+            345.0,
+            71.0
+          ]
+        ],
+        "rotation_degrees": -106.8,
+        "distance_mm": 162.5,
+        "shape_score": 0.0
+      }
+    ]
+  }
+}

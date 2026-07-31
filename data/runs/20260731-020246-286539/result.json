@@ -1,0 +1,10 @@
+{
+  "run_id": "20260731-020246-286539",
+  "mode": "geometry",
+  "success": false,
+  "state": "SAFE_STOP",
+  "message": "网页安全停止",
+  "elapsed_seconds": 12.15,
+  "finished_at": "2026-07-31T02:02:58.438490",
+  "plan": null
+}

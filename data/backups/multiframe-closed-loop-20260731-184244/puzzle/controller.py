@@ -1,0 +1,980 @@
+"""Bounded-thread orchestrator and competition state machine."""
+
+import collections
+import datetime
+import json
+import os
+import platform
+import shutil
+import threading
+import time
+import traceback
+
+import cv2
+import numpy as np
+
+from .camera import CameraWorker
+from .motion import MotionLink
+from .vision import VisionPipeline
+
+
+STATE_LABELS = {
+    "BOOT": "系统启动",
+    "WAIT_CAMERA": "等待摄像头",
+    "WAIT_START": "等待开始",
+    "EXPOSURE_SETTLE": "曝光稳定",
+    "CAPTURE_BURST": "连续采样",
+    "DETECT_STABLE": "碎片稳定检测",
+    "PLAN": "全局规划",
+    "EXECUTE": "执行搬运",
+    "FINAL_VERIFY": "最终复检",
+    "DONE": "任务完成",
+    "SAFE_STOP": "安全停止",
+    "ERROR": "系统故障",
+}
+
+MODE_METADATA = {
+    "fixed": {
+        "id": "fixed",
+        "number": "01",
+        "title": "固定四片",
+        "subtitle": "100 × 60 mm",
+        "description": "识别自备四片模板，直接搬运到最终矩形位置。",
+        "expected": "固定 4 片",
+        "score": "50 分",
+    },
+    "geometry": {
+        "id": "geometry",
+        "number": "02",
+        "title": "未知纯白",
+        "subtitle": "动态 1–4 片",
+        "description": "按边长、角度与矩形约束执行全局几何搜索。",
+        "expected": "1–4 片",
+        "score": "20 分",
+    },
+    "texture": {
+        "id": "texture",
+        "number": "03",
+        "title": "扑克牌纹理",
+        "subtitle": "几何 + 花纹",
+        "description": "在几何候选上增加 Lab、梯度与红黑纹理连续性评分。",
+        "expected": "1–4 片",
+        "score": "30 分",
+    },
+}
+
+ACTIVE_STATES = {
+    "EXPOSURE_SETTLE",
+    "CAPTURE_BURST",
+    "DETECT_STABLE",
+    "PLAN",
+    "EXECUTE",
+    "FINAL_VERIFY",
+}
+
+
+class PuzzleController:
+    def __init__(self, config):
+        self.config = config
+        self.lock = threading.RLock()
+        self.stop_event = threading.Event()
+        self.run_abort_event = threading.Event()
+        self.camera = CameraWorker(config["camera"])
+        self.vision = VisionPipeline(config)
+        self.motion = MotionLink(config["motion"], self.add_event)
+        self.thread = None
+        self.watchdog_thread = None
+        self.execution_thread = None
+        self.state = "BOOT"
+        self.state_changed_at = time.monotonic()
+        self.mode = config["system"].get("default_mode", "fixed")
+        if self.mode not in MODE_METADATA:
+            self.mode = "fixed"
+        self.run_id = None
+        self.run_started_at = None
+        self.run_finished_at = None
+        self.current_phase = "IDLE"
+        self.current_step = 0
+        self.plan = None
+        self.planning_snapshot = None
+        self.plan_error = ""
+        self.plan_attempts = 0
+        self.last_plan_attempt = 0.0
+        self.capture_burst_count = 0
+        self.final_verify_started = 0.0
+        self.result_message = "选择任务后开始"
+        self.latest_result = None
+        self.latest_frame = None
+        self.last_processed_frame_id = -1
+        self.last_status_update = time.monotonic()
+        self.events = collections.deque(maxlen=240)
+        self.event_id = 0
+        self.jpeg_condition = threading.Condition()
+        self.jpeg_bytes = None
+        self.jpeg_version = 0
+        self.jpeg_timestamp = 0.0
+        self.snapshot_bytes = None
+        self.last_preview_encode = 0.0
+        self.last_idempotency_key = None
+        self.start_inhibit_until = 0.0
+        self.run_directory = None
+        self.system_metrics = {
+            "temperature_c": None,
+            "disk_free_gb": None,
+            "memory_note": "Jetson Nano 4GB",
+        }
+        self.last_metrics_read = 0.0
+
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop_event.clear()
+        self.camera.start()
+        self.motion.start()
+        self.thread = threading.Thread(
+            target=self._loop,
+            name="puzzle-orchestrator",
+            daemon=True,
+        )
+        self.thread.start()
+        self.watchdog_thread = threading.Thread(
+            target=self._watchdog_loop,
+            name="puzzle-safety-watchdog",
+            daemon=True,
+        )
+        self.watchdog_thread.start()
+        self.add_event("info", "拼图系统已启动", {"mode": self.mode})
+
+    def close(self):
+        self.stop_event.set()
+        self.run_abort_event.set()
+        self.motion.close()
+        self.camera.close()
+        if self.watchdog_thread and self.watchdog_thread.is_alive():
+            self.watchdog_thread.join(timeout=2.0)
+        if self.thread and self.thread.is_alive():
+            self.thread.join(timeout=3.0)
+        if self.execution_thread and self.execution_thread.is_alive():
+            self.execution_thread.join(timeout=2.0)
+
+    def _set_state(self, state, message=None):
+        with self.lock:
+            if state == self.state:
+                if message:
+                    self.result_message = message
+                return
+            previous = self.state
+            self.state = state
+            self.state_changed_at = time.monotonic()
+            if message:
+                self.result_message = message
+            self.add_event(
+                "info" if state not in ("ERROR", "SAFE_STOP") else "warning",
+                "{} → {}".format(
+                    STATE_LABELS.get(previous, previous),
+                    STATE_LABELS.get(state, state),
+                ),
+                {"from": previous, "to": state, "message": message or ""},
+            )
+
+    def add_event(self, level, message, details=None):
+        with self.lock:
+            self.event_id += 1
+            event = {
+                "id": self.event_id,
+                "time": datetime.datetime.now().strftime("%H:%M:%S"),
+                "timestamp": time.time(),
+                "level": level,
+                "message": message,
+                "details": details or {},
+                "state": self.state,
+                "run_id": self.run_id,
+            }
+            self.events.append(event)
+            if self.run_directory:
+                try:
+                    path = os.path.join(self.run_directory, "events.jsonl")
+                    with open(path, "a", encoding="utf-8") as handle:
+                        handle.write(
+                            json.dumps(
+                                event,
+                                ensure_ascii=False,
+                                separators=(",", ":"),
+                            )
+                            + "\n"
+                        )
+                except Exception:
+                    pass
+            return event
+
+    def _make_run_directory(self):
+        data_dir = self.config["system"]["data_dir"]
+        directory = os.path.join(data_dir, "runs", self.run_id)
+        os.makedirs(directory, exist_ok=True)
+        self.run_directory = directory
+        return directory
+
+    def _save_frame(self, name, frame):
+        if self.run_directory and frame is not None:
+            try:
+                cv2.imwrite(os.path.join(self.run_directory, name), frame)
+            except Exception:
+                pass
+
+    def set_mode(self, mode):
+        if mode not in MODE_METADATA:
+            return False, "未知任务模式"
+        with self.lock:
+            if self.state not in (
+                "BOOT",
+                "WAIT_CAMERA",
+                "WAIT_START",
+                "DONE",
+                "SAFE_STOP",
+                "ERROR",
+            ):
+                return False, "任务运行中不能切换模式"
+            self.mode = mode
+            self.plan = None
+            self.planning_snapshot = None
+            self.plan_error = ""
+            self.vision.last_plan = None
+            self.vision.last_plan_mode = None
+            self.vision.reset_stability()
+            self.current_step = 0
+            self.current_phase = "IDLE"
+            self.result_message = "已选择：{}".format(MODE_METADATA[mode]["title"])
+            self.add_event("info", "切换任务模式", {"mode": mode})
+            return True, self.result_message
+
+    def start_run(self, mode=None, idempotency_key=None):
+        with self.lock:
+            if idempotency_key and idempotency_key == self.last_idempotency_key:
+                return True, "任务已经启动", self.run_id
+            if time.monotonic() < self.start_inhibit_until:
+                return False, "安全停止指令刚刚生效，请稍候再开始", self.run_id
+            if self.execution_thread and self.execution_thread.is_alive():
+                return False, "上一轮停止动作尚未完成，请稍候", self.run_id
+            if self.state not in (
+                "WAIT_START",
+                "DONE",
+            ):
+                return False, "当前状态不能开始新任务", self.run_id
+            if mode:
+                if mode not in MODE_METADATA:
+                    return False, "未知任务模式", None
+                self.mode = mode
+            camera_health = self.camera.health()
+            if not camera_health["connected"]:
+                return False, "摄像头尚未就绪", None
+
+            now = datetime.datetime.now()
+            self.run_id = now.strftime("%Y%m%d-%H%M%S-%f")
+            self.run_started_at = time.monotonic()
+            self.run_finished_at = None
+            self.last_idempotency_key = idempotency_key
+            self.run_abort_event.clear()
+            self.motion.prepare()
+            self.plan = None
+            self.planning_snapshot = None
+            self.plan_error = ""
+            self.plan_attempts = 0
+            self.last_plan_attempt = 0.0
+            self.capture_burst_count = 0
+            self.current_step = 0
+            self.current_phase = "EXPOSURE"
+            self.final_verify_started = 0.0
+            self.vision.last_plan = None
+            self.vision.last_plan_mode = None
+            self.vision.reset_stability()
+            self._make_run_directory()
+            frame, _, _ = self.camera.get_latest(copy=True)
+            self._save_frame("01_start.jpg", frame)
+            self._set_state("EXPOSURE_SETTLE", "等待遮挡移除后的曝光稳定")
+            self.add_event(
+                "info",
+                "任务计时开始",
+                {"run_id": self.run_id, "mode": self.mode},
+            )
+            return True, "任务已启动", self.run_id
+
+    def abort_run(self, reason="操作员安全停止"):
+        reason = str(reason or "操作员安全停止")
+        reason = "".join(
+            character
+            for character in reason
+            if character >= " " and character not in "\r\n"
+        )[:160] or "操作员安全停止"
+        with self.lock:
+            self.start_inhibit_until = max(
+                self.start_inhibit_until,
+                time.monotonic() + 1.0,
+            )
+            self.run_abort_event.set()
+            self.motion.abort("WEB_STOP")
+            if self.state in ("WAIT_START", "DONE", "SAFE_STOP"):
+                return True, "当前没有正在执行的任务"
+            self.run_finished_at = time.monotonic()
+            self.current_phase = "ABORTED"
+            self._set_state("SAFE_STOP", reason)
+            self._write_result(False, reason)
+            return True, reason
+
+    def reset(self):
+        with self.lock:
+            if self.state in ("EXECUTE", "PLAN"):
+                return False, "执行中请先安全停止"
+            if self.execution_thread and self.execution_thread.is_alive():
+                return False, "停止动作尚未完成，请稍候复位"
+            self.run_abort_event.clear()
+            self.motion.prepare()
+            self.run_started_at = None
+            self.run_finished_at = None
+            self.run_id = None
+            self.run_directory = None
+            self.last_idempotency_key = None
+            self.plan = None
+            self.planning_snapshot = None
+            self.plan_error = ""
+            self.current_step = 0
+            self.current_phase = "IDLE"
+            self.vision.last_plan = None
+            self.vision.last_plan_mode = None
+            self.vision.reset_stability()
+            target_state = (
+                "WAIT_START"
+                if self.camera.health()["connected"]
+                else "WAIT_CAMERA"
+            )
+            self._set_state(target_state, "系统已复位")
+            return True, "系统已复位"
+
+    def capture_background(self):
+        frame, _, _ = self.camera.get_latest(copy=True)
+        ok, message = self.vision.capture_background(frame)
+        if ok:
+            self.add_event("info", "已保存空工作区背景", {"path": message})
+            return True, "背景图已保存"
+        self.add_event("error", "背景保存失败", {"error": message})
+        return False, message
+
+    def _time_budget_expired(self):
+        if self.run_started_at is None:
+            return False
+        limit = float(self.config["system"].get("time_limit_seconds", 120))
+        return time.monotonic() - self.run_started_at >= limit
+
+    def _watchdog_loop(self):
+        while not self.stop_event.wait(0.10):
+            self._enforce_safety_limits()
+
+    def _enforce_safety_limits(self):
+        now = time.monotonic()
+        with self.lock:
+            if self.state not in ACTIVE_STATES:
+                return
+            if self._time_budget_expired():
+                self.run_abort_event.set()
+                self.motion.abort("TIMEOUT")
+                self.run_finished_at = now
+                self.current_phase = "TIMEOUT"
+                self._set_state("SAFE_STOP", "超过 120 秒，已安全停止")
+                self._write_result(False, "time limit exceeded")
+                return
+            camera_health = self.camera.health()
+            if not camera_health["connected"]:
+                self.run_abort_event.set()
+                self.motion.abort("CAMERA_LOST")
+                self.run_finished_at = now
+                self.current_phase = "CAMERA_LOST"
+                self._set_state("SAFE_STOP", "摄像头画面中断，已安全停止")
+                self._write_result(False, "camera stream lost")
+
+    def _loop(self):
+        preview_interval = 1.0 / max(
+            float(self.config["camera"].get("preview_fps", 12)),
+            1.0,
+        )
+        try:
+            while not self.stop_event.is_set():
+                frame, frame_id, _ = self.camera.get_latest(copy=True)
+                if frame is None:
+                    if self.state in ("BOOT", "WAIT_CAMERA"):
+                        self._set_state("WAIT_CAMERA", "等待 USB 摄像头")
+                    self._publish_placeholder(preview_interval)
+                    self._read_system_metrics()
+                    self.stop_event.wait(0.08)
+                    continue
+
+                if self.state in ("BOOT", "WAIT_CAMERA"):
+                    self._set_state("WAIT_START", "摄像头就绪，选择任务后开始")
+                if frame_id == self.last_processed_frame_id:
+                    self.stop_event.wait(0.012)
+                    continue
+                self.last_processed_frame_id = frame_id
+                self.latest_frame = frame
+
+                with self.lock:
+                    mode = self.mode
+                    state = self.state
+                    plan = self.plan
+                result = self.vision.process(frame, mode, state, plan)
+                with self.lock:
+                    self.latest_result = result
+                self._advance_state_machine(result)
+
+                now = time.monotonic()
+                if now - self.last_preview_encode >= preview_interval:
+                    self._publish_frame(result["annotated"])
+                    self.last_preview_encode = now
+                self._read_system_metrics()
+                self.stop_event.wait(0.005)
+        except Exception as error:
+            traceback.print_exc()
+            with self.lock:
+                self.plan_error = str(error)
+                self._set_state("ERROR", "视觉线程故障：{}".format(error))
+                self._write_result(False, str(error))
+
+    def _advance_state_machine(self, result):
+        now = time.monotonic()
+        with self.lock:
+            state = self.state
+
+            if state == "EXPOSURE_SETTLE":
+                settle = float(
+                    self.config["vision"].get("exposure_settle_seconds", 0.5)
+                )
+                if now - self.run_started_at >= settle:
+                    self.capture_burst_count = 0
+                    self.current_phase = "CAPTURE"
+                    self._set_state("CAPTURE_BURST", "连续采样确认场景")
+                return
+
+            if state == "CAPTURE_BURST":
+                self.capture_burst_count += 1
+                if self.capture_burst_count >= 4:
+                    self.current_phase = "DETECT"
+                    self._set_state("DETECT_STABLE", "等待碎片稳定")
+                return
+
+            if state == "DETECT_STABLE":
+                detections = result["detections"]
+                if self.mode == "fixed":
+                    count_valid = len(detections) == 4
+                else:
+                    count_valid = 1 <= len(detections) <= 4
+                if result["paper"] is None:
+                    self.result_message = "未检测到横屏黑色 A4 工作区"
+                elif not count_valid:
+                    expected = "4" if self.mode == "fixed" else "1–4"
+                    self.result_message = "等待 {} 片碎片，当前 {}".format(
+                        expected,
+                        len(detections),
+                    )
+                elif result["stable"]:
+                    self.current_phase = "PLAN"
+                    self.planning_snapshot = {
+                        "detections": result["detections"],
+                        "paper": result["paper"],
+                        "regions": result["regions"],
+                        "annotated": result["annotated"].copy(),
+                    }
+                    self._set_state("PLAN", "场景稳定，开始全局规划")
+                else:
+                    self.result_message = "碎片稳定确认 {}/{}".format(
+                        result["stable_count"],
+                        int(self.config["vision"].get("stable_frames", 10)),
+                    )
+                return
+
+            if state == "PLAN":
+                if now - self.last_plan_attempt < 0.25:
+                    return
+                self.last_plan_attempt = now
+                self.plan_attempts += 1
+                planning_snapshot = self.planning_snapshot
+
+        if state == "PLAN":
+            if planning_snapshot is None:
+                with self.lock:
+                    self.vision.reset_stability()
+                    self._set_state("DETECT_STABLE", "稳定场景快照已失效，重新检测")
+                return
+            plan = self.vision.plan(
+                self.mode,
+                planning_snapshot["detections"],
+                planning_snapshot["paper"],
+                planning_snapshot["regions"],
+            )
+            with self.lock:
+                if self.state != "PLAN":
+                    return
+                if plan is None:
+                    self.plan_error = "未找到满足矩形约束的方案"
+                    self.result_message = self.plan_error
+                    self.add_event(
+                        "warning",
+                        "规划未通过，继续采样",
+                        {"attempt": self.plan_attempts},
+                    )
+                    self.vision.reset_stability()
+                    self.planning_snapshot = None
+                    self._set_state("DETECT_STABLE", self.plan_error)
+                    return
+                self.plan = plan
+                self.plan_error = ""
+                self.current_phase = "EXECUTE"
+                self._save_plan(plan, planning_snapshot["annotated"])
+                self.add_event(
+                    "info",
+                    "规划完成",
+                    {
+                        "pieces": len(plan["steps"]),
+                        "score": round(plan["score"], 3),
+                        "elapsed_ms": plan["elapsed_ms"],
+                    },
+                )
+                self._set_state("EXECUTE", "开始执行 {} 个搬运步骤".format(len(plan["steps"])))
+                self._start_execution()
+            return
+
+        with self.lock:
+            if state == "FINAL_VERIFY":
+                if self.final_verify_started == 0.0:
+                    self.final_verify_started = now
+                verification_delay = (
+                    0.75
+                    if self.config["motion"].get("mode") == "simulation"
+                    else 1.20
+                )
+                if now - self.final_verify_started >= verification_delay:
+                    self.run_finished_at = now
+                    if (
+                        self.config["motion"].get("mode") != "simulation"
+                        and not self.config["motion"].get(
+                            "allow_unverified_serial_completion",
+                            False,
+                        )
+                    ):
+                        self.current_phase = "VERIFY_REQUIRED"
+                        message = "真实运动已结束，但目标区视觉复检尚未标定"
+                        self._set_state("ERROR", message)
+                        self._write_result(False, message)
+                        self.add_event("error", message)
+                        return
+                    self.current_phase = "DONE"
+                    if self.config["motion"].get("mode") == "simulation":
+                        message = "仿真执行完成，视觉方案已生成"
+                    else:
+                        message = "执行完成，最终复检通过"
+                    self._set_state("DONE", message)
+                    self._save_frame("03_final.jpg", result["annotated"])
+                    self._write_result(True, message)
+                    self.add_event(
+                        "success",
+                        "任务完成",
+                        {"elapsed_seconds": round(self.elapsed_seconds(), 2)},
+                    )
+
+    def _start_execution(self):
+        if self.execution_thread and self.execution_thread.is_alive():
+            return
+        if self.run_abort_event.is_set():
+            return
+        plan_id = self.run_id
+        plan = self.plan
+        self.execution_thread = threading.Thread(
+            target=self._execute_plan,
+            args=(plan_id, plan),
+            name="puzzle-execution",
+            daemon=True,
+        )
+        self.execution_thread.start()
+
+    def _execute_plan(self, plan_id, plan):
+        try:
+            ok, message = self.motion.execute(
+                plan_id,
+                plan,
+                lambda step, phase: self._motion_progress(
+                    plan_id,
+                    step,
+                    phase,
+                ),
+            )
+        except Exception as error:
+            ok, message = False, str(error)
+        with self.lock:
+            if plan_id != self.run_id or self.state != "EXECUTE":
+                return
+            if not ok:
+                self.plan_error = message
+                self.run_finished_at = time.monotonic()
+                self.current_phase = "FAULT"
+                self._set_state("ERROR", "执行失败：{}".format(message))
+                self._write_result(False, message)
+                return
+            self.current_phase = "VERIFY"
+            self.final_verify_started = time.monotonic()
+            self._set_state("FINAL_VERIFY", "搬运完成，检查目标矩形")
+
+    def _motion_progress(self, plan_id, step, phase):
+        with self.lock:
+            if plan_id != self.run_id or self.state != "EXECUTE":
+                return
+            self.current_step = int(step["order"])
+            self.current_phase = phase
+            phase_labels = {
+                "PICK": "抓取",
+                "MOVE": "移动",
+                "PLACE": "放置",
+                "VERIFY": "复检",
+                "SEND": "下发",
+            }
+            self.result_message = "第 {}/{} 步：{} P{}".format(
+                step["order"],
+                len(self.plan.get("steps", [])) if self.plan else 0,
+                phase_labels.get(phase, phase),
+                step["piece_id"],
+            )
+            self.add_event(
+                "info",
+                self.result_message,
+                {
+                    "step": step["order"],
+                    "piece_id": step["piece_id"],
+                    "phase": phase,
+                },
+            )
+
+    def _save_plan(self, plan, annotated):
+        if not self.run_directory:
+            return
+        serializable = {
+            key: value
+            for key, value in plan.items()
+            if key != "pieces"
+        }
+        try:
+            with open(
+                os.path.join(self.run_directory, "plan.json"),
+                "w",
+                encoding="utf-8",
+            ) as handle:
+                json.dump(serializable, handle, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+        self._save_frame("02_plan.jpg", annotated)
+
+    def _write_result(self, success, message):
+        if not self.run_directory:
+            return
+        payload = {
+            "run_id": self.run_id,
+            "mode": self.mode,
+            "success": bool(success),
+            "state": self.state,
+            "message": message,
+            "elapsed_seconds": round(self.elapsed_seconds(), 3),
+            "finished_at": datetime.datetime.now().isoformat(),
+            "plan": self._public_plan(),
+        }
+        try:
+            temporary = os.path.join(self.run_directory, "result.json.tmp")
+            target = os.path.join(self.run_directory, "result.json")
+            with open(temporary, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, ensure_ascii=False, indent=2)
+            os.replace(temporary, target)
+        except Exception:
+            pass
+
+    def _publish_frame(self, frame):
+        width = int(self.config["camera"].get("preview_width", 960))
+        height = int(self.config["camera"].get("preview_height", 540))
+        if frame.shape[1] != width or frame.shape[0] != height:
+            frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+        quality = int(self.config["camera"].get("jpeg_quality", 76))
+        ok, encoded = cv2.imencode(
+            ".jpg",
+            frame,
+            [int(cv2.IMWRITE_JPEG_QUALITY), quality],
+        )
+        if not ok:
+            return
+        data = encoded.tobytes()
+        with self.jpeg_condition:
+            self.jpeg_bytes = data
+            self.snapshot_bytes = data
+            self.jpeg_version += 1
+            self.jpeg_timestamp = time.monotonic()
+            self.jpeg_condition.notify_all()
+
+    def _publish_placeholder(self, preview_interval):
+        now = time.monotonic()
+        if now - self.last_preview_encode < preview_interval:
+            return
+        self._publish_frame(self.camera.placeholder())
+        self.last_preview_encode = now
+
+    def wait_for_jpeg(self, after_version=0, timeout=2.0):
+        with self.jpeg_condition:
+            if self.jpeg_version <= after_version:
+                self.jpeg_condition.wait(timeout=timeout)
+            return self.jpeg_bytes, self.jpeg_version
+
+    def snapshot(self):
+        with self.jpeg_condition:
+            return self.snapshot_bytes
+
+    def diagnostic_snapshot(self, kind):
+        with self.lock:
+            result = self.latest_result
+            if result is None:
+                return None
+            if kind == "raw":
+                image = result.get("frame")
+            elif kind == "mask":
+                image = result.get("mask")
+            else:
+                return None
+            if image is None:
+                return None
+            image = image.copy()
+
+        ok, encoded = cv2.imencode(
+            ".jpg",
+            image,
+            [int(cv2.IMWRITE_JPEG_QUALITY), 94],
+        )
+        return encoded.tobytes() if ok else None
+
+    def _read_system_metrics(self):
+        now = time.monotonic()
+        if now - self.last_metrics_read < 2.0:
+            return
+        self.last_metrics_read = now
+        temperatures = []
+        thermal_root = "/sys/class/thermal"
+        try:
+            for name in os.listdir(thermal_root):
+                if not name.startswith("thermal_zone"):
+                    continue
+                path = os.path.join(thermal_root, name, "temp")
+                with open(path, "r", encoding="ascii") as handle:
+                    value = float(handle.read().strip())
+                if value > 1000.0:
+                    value /= 1000.0
+                if 0.0 < value < 150.0:
+                    temperatures.append(value)
+        except Exception:
+            pass
+        try:
+            usage = shutil.disk_usage(self.config["system"]["data_dir"])
+            free_gb = usage.free / (1024.0 ** 3)
+        except Exception:
+            free_gb = None
+        with self.lock:
+            self.system_metrics["temperature_c"] = (
+                round(max(temperatures), 1) if temperatures else None
+            )
+            self.system_metrics["disk_free_gb"] = (
+                round(free_gb, 1) if free_gb is not None else None
+            )
+
+    def elapsed_seconds(self):
+        if self.run_started_at is None:
+            return 0.0
+        end = self.run_finished_at or time.monotonic()
+        return max(0.0, end - self.run_started_at)
+
+    def _public_plan(self):
+        plan = self.plan
+        if not plan:
+            return None
+        return {
+            "mode": plan.get("mode"),
+            "score": round(float(plan.get("score", 0.0)), 3),
+            "geometry_score": round(
+                float(plan.get("geometry_score", 0.0)),
+                3,
+            ),
+            "texture_score": round(
+                float(plan.get("texture_score", 0.0)),
+                3,
+            ),
+            "fill_gap": round(float(plan.get("fill_gap", 0.0)), 3),
+            "long_side_mm": round(float(plan.get("long_side_mm", 0.0)), 1),
+            "short_side_mm": round(float(plan.get("short_side_mm", 0.0)), 1),
+            "confidence": round(float(plan.get("confidence", 0.0)), 3),
+            "candidate_count": int(plan.get("candidate_count", 0)),
+            "nodes": int(plan.get("nodes", 0)),
+            "elapsed_ms": int(plan.get("elapsed_ms", 0)),
+            "steps": plan.get("steps", []),
+        }
+
+    def capabilities(self):
+        motion_mode = self.config["motion"].get("mode", "simulation")
+        return {
+            "python": platform.python_version(),
+            "opencv": cv2.__version__,
+            "numpy": np.__version__,
+            "platform": platform.machine(),
+            "camera_backend": self.config["camera"].get("backend"),
+            "motion_mode": motion_mode,
+            "serial_motion_ready": bool(
+                motion_mode == "serial"
+                and self.config["motion"].get("calibration_valid")
+                and self.motion.status()["connected"]
+            ),
+            "modes": list(MODE_METADATA.values()),
+        }
+
+    def status(self):
+        with self.lock:
+            limit = float(self.config["system"].get("time_limit_seconds", 120))
+            elapsed = self.elapsed_seconds()
+            remaining = max(0.0, limit - elapsed) if self.run_started_at else limit
+            detections = (
+                self.vision.public_detections(
+                    self.latest_result.get("detections", [])
+                )
+                if self.latest_result
+                else []
+            )
+            vision_status = {
+                "frame_id": int(self.last_processed_frame_id),
+                "paper_detected": bool(
+                    self.latest_result and self.latest_result.get("paper")
+                ),
+                "paper_locked": bool(
+                    getattr(self.vision, "paper_locked_quad", None)
+                    is not None
+                ),
+                "paper_quad_px": (
+                    [
+                        [
+                            round(float(point[0]), 2),
+                            round(float(point[1]), 2),
+                        ]
+                        for point in self.latest_result["paper"]["quad"]
+                    ]
+                    if self.latest_result
+                    and self.latest_result.get("paper")
+                    else None
+                ),
+                "pieces": len(detections),
+                "stable": bool(
+                    self.latest_result and self.latest_result.get("stable")
+                ),
+                "stable_count": int(
+                    self.latest_result.get("stable_count", 0)
+                    if self.latest_result
+                    else 0
+                ),
+                "detect_fps": float(
+                    self.latest_result.get("detect_fps", 0.0)
+                    if self.latest_result
+                    else 0.0
+                ),
+                "processing_ms": int(
+                    self.latest_result.get("processing_ms", 0)
+                    if self.latest_result
+                    else 0
+                ),
+                "background_ready": bool(self.vision.background is not None),
+            }
+            steps_total = len(self.plan.get("steps", [])) if self.plan else 0
+            progress = 0.0
+            if steps_total:
+                progress = min(
+                    1.0,
+                    max(0.0, self.current_step / float(steps_total)),
+                )
+            if self.state == "DONE":
+                progress = 1.0
+            execution_idle = not (
+                self.execution_thread and self.execution_thread.is_alive()
+            )
+            start_not_inhibited = time.monotonic() >= self.start_inhibit_until
+            camera_status = self.camera.health()
+            motion_status = self.motion.status()
+            return {
+                "name": self.config["system"].get("name"),
+                "version": "1.0.0",
+                "state": self.state,
+                "state_label": STATE_LABELS.get(self.state, self.state),
+                "ready": self.state
+                in ("WAIT_START", "DONE", "SAFE_STOP", "ERROR"),
+                "running": self.state
+                not in (
+                    "BOOT",
+                    "WAIT_CAMERA",
+                    "WAIT_START",
+                    "DONE",
+                    "SAFE_STOP",
+                    "ERROR",
+                ),
+                "mode": self.mode,
+                "mode_info": MODE_METADATA[self.mode],
+                "run_id": self.run_id,
+                "elapsed_seconds": round(elapsed, 1),
+                "remaining_seconds": round(remaining, 1),
+                "time_limit_seconds": int(limit),
+                "current_phase": self.current_phase,
+                "current_step": int(self.current_step),
+                "steps_total": int(steps_total),
+                "progress": round(progress, 3),
+                "message": self.result_message,
+                "controls": {
+                    "can_start": bool(
+                        camera_status["connected"]
+                        and motion_status["connected"]
+                        and self.state in ("WAIT_START", "DONE")
+                        and execution_idle
+                        and start_not_inhibited
+                    ),
+                    "can_abort": bool(
+                        self.state
+                        not in (
+                            "BOOT",
+                            "WAIT_CAMERA",
+                            "WAIT_START",
+                            "DONE",
+                            "SAFE_STOP",
+                            "ERROR",
+                        )
+                    ),
+                    "can_reset": bool(
+                        self.state
+                        in (
+                            "WAIT_START",
+                            "DONE",
+                            "SAFE_STOP",
+                            "ERROR",
+                        )
+                        and execution_idle
+                    ),
+                    "can_capture_background": bool(
+                        camera_status["connected"]
+                        and self.state
+                        in (
+                            "WAIT_START",
+                            "DONE",
+                            "SAFE_STOP",
+                            "ERROR",
+                        )
+                    ),
+                },
+                "plan_error": self.plan_error,
+                "plan_attempts": int(self.plan_attempts),
+                "camera": camera_status,
+                "vision": vision_status,
+                "motion": motion_status,
+                "system": dict(self.system_metrics),
+                "detections": detections,
+                "plan": self._public_plan(),
+                "events": list(self.events)[-40:],
+                "event_id": int(self.event_id),
+                "server_time": datetime.datetime.now().isoformat(),
+            }

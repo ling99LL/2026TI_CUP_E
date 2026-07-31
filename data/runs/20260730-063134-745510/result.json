@@ -1,0 +1,10 @@
+{
+  "run_id": "20260730-063134-745510",
+  "mode": "geometry",
+  "success": false,
+  "state": "SAFE_STOP",
+  "message": "smoke stop",
+  "elapsed_seconds": 0.088,
+  "finished_at": "2026-07-30T06:31:34.835737",
+  "plan": null
+}

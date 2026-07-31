@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=拼图装置
+Name[zh_CN]=拼图装置
+Comment=Jetson Nano 拼图视觉与执行控制台
+Exec=/bin/bash /home/jetson/jetson_puzzle/scripts/launch_ui.sh
+Icon=applications-engineering
+Terminal=false
+Categories=Development;Engineering;
+StartupNotify=true
