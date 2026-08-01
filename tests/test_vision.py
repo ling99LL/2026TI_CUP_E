@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import yaml
 
-from puzzle.geometry import polygon_area, polygon_centroid
+from puzzle.geometry import interior_pick_point, polygon_area, polygon_centroid
 from puzzle.vision import VisionPipeline
 
 
@@ -38,6 +38,7 @@ class PaperOrientationTests(unittest.TestCase):
             "polygon_epsilon_ratio": 0.018,
             "min_vertices": 3,
             "max_vertices": 8,
+            "pick_workspace_margin_mm": 0.5,
         }
         pipeline.paper_config = {
             "short_mm": 210.0,
@@ -45,6 +46,13 @@ class PaperOrientationTests(unittest.TestCase):
             "orientation": orientation,
         }
         pipeline.fixed_config = {"expected_pieces": 4}
+        pipeline.motion_config = {
+            "paper_long_mm": 297.0,
+            "home_x": 23.5,
+            "home_y": 60.0,
+            "x_max": 179.0,
+            "y_max": 297.0,
+        }
         return pipeline
 
     @staticmethod
@@ -93,6 +101,46 @@ class PaperOrientationTests(unittest.TestCase):
         self.assertEqual(regions["split_axis"], "x")
         self.assertLess(source_center_x, target_center_x)
         self.assertGreater(regions["goal_center_mm"][0], 148.5)
+
+    def test_pick_point_is_constrained_to_machine_workspace(self):
+        pipeline = self.make_pipeline("landscape")
+        paper = {
+            "width_mm": 297.0,
+            "height_mm": 210.0,
+            "mm_to_pixel": np.eye(3, dtype=np.float32),
+        }
+        frame_shape = (210, 297, 3)
+        contour = np.asarray(
+            [[[50, 12]], [[80, 12]], [[80, 30]], [[50, 30]]],
+            dtype=np.int32,
+        )
+        allowed = pipeline._pick_workspace_mask(frame_shape, paper)
+        pick, clearance = interior_pick_point(contour, frame_shape, allowed)
+
+        self.assertIsNotNone(pick)
+        self.assertGreaterEqual(pick[1], 24)
+        self.assertLessEqual(pick[1], 178)
+        self.assertLessEqual(pick[0], 236)
+        self.assertGreater(clearance, 0.0)
+        self.assertGreaterEqual(cv2.pointPolygonTest(contour, pick, False), 0.0)
+
+    def test_fully_unreachable_piece_has_no_pick_point(self):
+        pipeline = self.make_pipeline("landscape")
+        paper = {
+            "width_mm": 297.0,
+            "height_mm": 210.0,
+            "mm_to_pixel": np.eye(3, dtype=np.float32),
+        }
+        frame_shape = (210, 297, 3)
+        contour = np.asarray(
+            [[[50, 5]], [[80, 5]], [[80, 20]], [[50, 20]]],
+            dtype=np.int32,
+        )
+        allowed = pipeline._pick_workspace_mask(frame_shape, paper)
+        pick, clearance = interior_pick_point(contour, frame_shape, allowed)
+
+        self.assertIsNone(pick)
+        self.assertEqual(clearance, 0.0)
 
     def test_source_region_can_expand_to_paper_and_split_edges(self):
         pipeline = self.make_pipeline("landscape")

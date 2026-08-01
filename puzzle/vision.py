@@ -76,6 +76,7 @@ class VisionPipeline:
         self.paper_config = config["paper"]
         self.fixed_config = config["fixed_task"]
         self.geometry_config = config["geometry_task"]
+        self.motion_config = config.get("motion", {})
         self.verification_config = config.get("verification", {})
         self.background = None
         self.background_path = self.vision_config.get("background_path")
@@ -174,6 +175,45 @@ class VisionPipeline:
             "width_mm": width_mm,
             "height_mm": height_mm,
         }
+
+    def _pick_workspace_mask(self, frame_shape, paper):
+        """Return pixels whose converted board coordinates are reachable."""
+        motion = getattr(self, "motion_config", {}) or {}
+        paper_long = float(
+            motion.get(
+                "paper_long_mm",
+                self.paper_config.get("long_mm", 297.0),
+            )
+        )
+        home_x = float(motion.get("home_x", 0.0))
+        home_y = float(motion.get("home_y", 0.0))
+        x_max = float(motion.get("x_max", paper["height_mm"]))
+        y_max = float(motion.get("y_max", paper_long))
+        margin = max(
+            0.0,
+            float(self.vision_config.get("pick_workspace_margin_mm", 0.5)),
+        )
+
+        # vision_to_board_mm maps (U, V) to
+        # (X, Y) = (V, paper_long - U).
+        u_min = max(0.0, paper_long - y_max) + margin
+        u_max = min(float(paper["width_mm"]), paper_long - home_y) - margin
+        v_min = max(0.0, home_x) + margin
+        v_max = min(float(paper["height_mm"]), x_max) - margin
+        allowed = np.zeros(tuple(frame_shape[:2]), dtype=np.uint8)
+        if u_min >= u_max or v_min >= v_max:
+            return allowed
+        polygon_mm = [
+            (u_min, v_min),
+            (u_max, v_min),
+            (u_max, v_max),
+            (u_min, v_max),
+        ]
+        polygon_px = np.rint(
+            self._project(polygon_mm, paper["mm_to_pixel"])
+        ).astype(np.int32)
+        cv2.fillConvexPoly(allowed, polygon_px, 255)
+        return allowed
 
     def _paper_color_mask(self, frame):
         """Segment the configured A4 surface color."""
@@ -1204,6 +1244,7 @@ class VisionPipeline:
 
     def _detect_pieces(self, frame, paper, regions, mode):
         mask = self._piece_mask(frame, paper, regions)
+        pick_workspace_mask = self._pick_workspace_mask(frame.shape, paper)
         contours, _ = cv2.findContours(
             mask,
             cv2.RETR_EXTERNAL,
@@ -1262,7 +1303,10 @@ class VisionPipeline:
             pick_px, pick_clearance_px = interior_pick_point(
                 approx,
                 frame.shape,
+                pick_workspace_mask,
             )
+            if pick_px is None:
+                continue
             pick_mm = self._project([pick_px], paper["pixel_to_mm"])[0]
             rectangle = cv2.minAreaRect(approx)
             angle = float(rectangle[2])

@@ -1007,8 +1007,8 @@ def solve_unknown_rectangle(pieces, goal_center_mm, config, use_texture=False):
     }
 
 
-def interior_pick_point(contour, frame_shape):
-    """Find the deepest interior point instead of using a fragile centroid."""
+def interior_pick_point(contour, frame_shape, allowed_mask=None):
+    """Find the deepest interior point, optionally inside an allowed mask."""
     x, y, width, height = cv2.boundingRect(contour)
     padding = 4
     x0 = max(x - padding, 0)
@@ -1021,5 +1021,15 @@ def interior_pick_point(contour, frame_shape):
     shifted[:, 0, 1] -= y0
     cv2.fillPoly(local, [shifted], 255)
     distance = cv2.distanceTransform(local, cv2.DIST_L2, 5)
+    if allowed_mask is not None:
+        allowed = np.asarray(allowed_mask)
+        if allowed.ndim != 2 or allowed.shape != tuple(frame_shape[:2]):
+            raise ValueError("allowed pick mask must match the frame")
+        local_allowed = allowed[y0:y1, x0:x1]
+        distance = np.where(local_allowed > 0, distance, 0.0).astype(
+            np.float32
+        )
     _, maximum, _, location = cv2.minMaxLoc(distance)
+    if maximum <= 0.0:
+        return None, 0.0
     return (int(location[0] + x0), int(location[1] + y0)), float(maximum)

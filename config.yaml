@@ -205,6 +205,7 @@ vision:
   piece_reject_boundary_components: true
   piece_segmentation_mode: non_paper_color
   piece_white_min: 155
+  pick_workspace_margin_mm: 0.5
   polygon_epsilon_ratio: 0.018
   stable_angle_degrees: 2.0
   stable_area_ratio: 0.065
