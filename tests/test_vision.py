@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 import yaml
 
+from puzzle.geometry import polygon_area, polygon_centroid
 from puzzle.vision import VisionPipeline
 
 
@@ -553,6 +554,113 @@ class PaperOrientationTests(unittest.TestCase):
             1,
         )
         self.assertFalse(blank["passed"])
+
+
+class FixedTargetGapTests(unittest.TestCase):
+    @staticmethod
+    def make_pipeline(gap_mm):
+        config_path = pathlib.Path(__file__).resolve().parents[1] / "config.yaml"
+        with config_path.open("r", encoding="utf-8") as handle:
+            config = yaml.safe_load(handle)
+        pipeline = VisionPipeline.__new__(VisionPipeline)
+        pipeline.fixed_config = dict(config["fixed_task"])
+        pipeline.fixed_config["target_rotation_degrees"] = 0.0
+        pipeline.fixed_config["target_piece_gap_mm"] = gap_mm
+        pipeline.fixed_config["target_center_offset_u_mm"] = 0.0
+        pipeline.fixed_config["target_center_offset_v_mm"] = 0.0
+        return pipeline
+
+    @staticmethod
+    def make_detections(pipeline):
+        detections = []
+        for index, template in enumerate(pipeline.fixed_config["templates"]):
+            points = [
+                (
+                    float(point[0]) + 180.0 + index * 7.0,
+                    float(point[1]) + 120.0 + index * 5.0,
+                )
+                for point in template["vertices"]
+            ]
+            detections.append(
+                {
+                    "points_mm": points,
+                    "center_mm": polygon_centroid(points),
+                    "area_mm2": abs(polygon_area(points)),
+                }
+            )
+        return detections
+
+    def make_plan(self, gap_mm):
+        pipeline = self.make_pipeline(gap_mm)
+        plan = pipeline._fixed_plan(
+            self.make_detections(pipeline),
+            {"goal_center_mm": (220.0, 105.0)},
+        )
+        return pipeline, plan
+
+    def test_one_mm_gap_preserves_shapes_and_opens_all_five_seams(self):
+        _, closed = self.make_plan(0.0)
+        _, opened = self.make_plan(1.0)
+        self.assertIsNotNone(closed)
+        self.assertIsNotNone(opened)
+        self.assertEqual(opened["piece_gap_mm"], 1.0)
+
+        closed_by_id = {piece["piece_id"]: piece for piece in closed["pieces"]}
+        opened_by_id = {piece["piece_id"]: piece for piece in opened["pieces"]}
+        shifts = {}
+        for piece_id in (1, 2, 3, 4):
+            closed_piece = closed_by_id[piece_id]
+            opened_piece = opened_by_id[piece_id]
+            self.assertAlmostEqual(
+                abs(polygon_area(closed_piece["target_points_mm"])),
+                abs(polygon_area(opened_piece["target_points_mm"])),
+                places=6,
+            )
+            shifts[piece_id] = (
+                opened_piece["target_center_mm"][0]
+                - closed_piece["target_center_mm"][0],
+                opened_piece["target_center_mm"][1]
+                - closed_piece["target_center_mm"][1],
+            )
+
+        seam_constraints = [
+            (1, 2, (8.0, 36.0)),
+            (2, 3, (-12.0, 76.0)),
+            (1, 4, (0.6, -0.8)),
+            (2, 4, (0.6, -0.8)),
+            (3, 4, (0.6, -0.8)),
+        ]
+        for first, second, normal in seam_constraints:
+            length = (normal[0] ** 2 + normal[1] ** 2) ** 0.5
+            unit = (normal[0] / length, normal[1] / length)
+            relative = (
+                shifts[second][0] - shifts[first][0],
+                shifts[second][1] - shifts[first][1],
+            )
+            clearance = relative[0] * unit[0] + relative[1] * unit[1]
+            self.assertAlmostEqual(clearance, 1.0, places=5)
+
+        all_points = [
+            point
+            for piece in opened["pieces"]
+            for point in piece["target_points_mm"]
+        ]
+        self.assertAlmostEqual(
+            (min(point[0] for point in all_points) + max(point[0] for point in all_points))
+            * 0.5,
+            220.0,
+            places=5,
+        )
+        self.assertAlmostEqual(
+            (min(point[1] for point in all_points) + max(point[1] for point in all_points))
+            * 0.5,
+            105.0,
+            places=5,
+        )
+
+    def test_invalid_fixed_gap_is_rejected(self):
+        _, plan = self.make_plan(-1.0)
+        self.assertIsNone(plan)
 
 
 if __name__ == "__main__":

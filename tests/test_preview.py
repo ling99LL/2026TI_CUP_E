@@ -1,6 +1,7 @@
 import collections
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -249,6 +250,45 @@ class PlanPreviewTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.get_json()["no_serial_tx"])
         self.assertEqual(self.controller.motion.calls, [])
+
+    def test_time_limit_warn_only_keeps_execution_running_and_warns_once(self):
+        self.controller.config["system"]["time_limit_action"] = "warn_only"
+        self.controller.state = "EXECUTE"
+        self.controller.run_started_at = time.monotonic() - 121.0
+        self.controller.run_finished_at = None
+
+        self.controller._enforce_safety_limits()
+        self.controller._enforce_safety_limits()
+
+        self.assertEqual(self.controller.state, "EXECUTE")
+        self.assertFalse(self.controller.run_abort_event.is_set())
+        self.assertIsNone(self.controller.run_finished_at)
+        self.assertEqual(self.controller.motion.calls, [])
+        warnings = [
+            event
+            for event in self.controller.events
+            if "任务继续执行" in event["message"]
+        ]
+        self.assertEqual(len(warnings), 1)
+        status = self.controller.status()
+        self.assertTrue(status["time_limit_exceeded"])
+        self.assertEqual(status["remaining_seconds"], 0.0)
+        self.assertGreaterEqual(status["overtime_seconds"], 1.0)
+
+    def test_camera_loss_still_stops_after_time_limit(self):
+        self.controller.config["system"]["time_limit_action"] = "warn_only"
+        self.controller.state = "EXECUTE"
+        self.controller.run_started_at = time.monotonic() - 121.0
+        abort_reasons = []
+        self.controller.motion.abort = abort_reasons.append
+        self.controller.camera.health = lambda: {"connected": False}
+
+        self.controller._enforce_safety_limits()
+
+        self.assertEqual(abort_reasons, ["CAMERA_LOST"])
+        self.assertTrue(self.controller.run_abort_event.is_set())
+        self.assertEqual(self.controller.state, "SAFE_STOP")
+        self.assertEqual(self.controller.current_phase, "CAMERA_LOST")
 
 
 if __name__ == "__main__":

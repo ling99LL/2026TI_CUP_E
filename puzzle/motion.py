@@ -751,6 +751,7 @@ class MotionLink:
         plan,
         progress_callback,
         verify_callback=None,
+        final_place_callback=None,
     ):
         self._active_plan_id = plan_id
         self._current_step = 0
@@ -773,19 +774,30 @@ class MotionLink:
         )
         self._active_plan_steps = board_plan.get("steps", [])
         if self.mode == "simulation":
-            return self._execute_simulation(board_plan, progress_callback)
+            return self._execute_simulation(
+                board_plan,
+                progress_callback,
+                final_place_callback,
+            )
         return self._execute_serial(
             plan_id,
             board_plan,
             progress_callback,
             verify_callback,
             actions,
+            final_place_callback,
         )
 
-    def _execute_simulation(self, plan, progress_callback):
+    def _execute_simulation(
+        self,
+        plan,
+        progress_callback,
+        final_place_callback=None,
+    ):
         step_seconds = float(self.config.get("simulation_step_seconds", 0.85))
         self._stm32_state = "SIMULATING"
-        for step in plan.get("steps", []):
+        steps = plan.get("steps", [])
+        for step in steps:
             if self._abort_event.is_set():
                 self._stm32_state = "SAFE_STOP"
                 return False, "execution aborted"
@@ -800,6 +812,18 @@ class MotionLink:
             if self._abort_event.wait(step_seconds * 0.25):
                 return False, "execution aborted"
             progress_callback(step, "VERIFY")
+            if (
+                final_place_callback is not None
+                and int(step["order"]) == len(steps)
+            ):
+                try:
+                    final_place_callback(step)
+                except Exception as error:
+                    self._event(
+                        "warning",
+                        "final placement callback failed",
+                        {"error": str(error)},
+                    )
         self._stm32_state = "DONE"
         return True, "simulation complete"
 
@@ -810,6 +834,7 @@ class MotionLink:
         progress_callback,
         verify_callback=None,
         prepared_actions=None,
+        final_place_callback=None,
     ):
         if not self._motion_ready():
             return False, self._last_error or (
@@ -836,6 +861,14 @@ class MotionLink:
         )
         steps = board_plan.get("steps", [])
         piece_count = len(steps)
+        last_place_seq = next(
+            (
+                int(action["seq"])
+                for action in reversed(actions)
+                if action["op"] == "PLACE"
+            ),
+            None,
+        )
         self._active_plan_steps = steps
         self._active_plan_id = plan_id
 
@@ -975,6 +1008,18 @@ class MotionLink:
                     ("CONTINUE", plan_id, action["seq"]),
                     ack_timeout,
                 )
+                if (
+                    final_place_callback is not None
+                    and int(action["seq"]) == last_place_seq
+                ):
+                    try:
+                        final_place_callback(step)
+                    except Exception as error:
+                        self._event(
+                            "warning",
+                            "final placement callback failed",
+                            {"error": str(error)},
+                        )
 
             finished = self._wait_for(
                 ("DONE",),

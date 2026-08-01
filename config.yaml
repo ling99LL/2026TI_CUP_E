@@ -1,3 +1,14 @@
+audio:
+  alsa_device: plughw:CARD=tegrahda,DEV=3
+  completion_enabled: true
+  completion_sound: /home/jetson/jetson_puzzle/assets/task_complete.mp3
+  completion_volume: 1.0
+  pcm_amplitude: 0.95
+  pulse_runtime_dir: /run/user/1000
+  pulse_sink: alsa_output.platform-70030000.hda.hdmi-stereo
+  sample_rate: 24000
+  timeout_seconds: 5.0
+  volume_percent: 100
 camera:
   backend: v4l2
   device: /dev/video0
@@ -17,10 +28,18 @@ camera:
 fixed_task:
   area_ratio_tolerance: 0.35
   expected_pieces: 4
+  gap_offsets_per_mm:
+    '1': [-1.381737, -1.036303]
+    '2': [-0.328075, -0.246056]
+    '3': [1.381737, 1.036303]
+    '4': [1.100330, -0.424752]
   rigid_error_max: 0.45
   shape_score_max: 1.25
   target_height_mm: 60.0
-  target_rotation_degrees: 90.0
+  target_center_offset_u_mm: -3.5
+  target_center_offset_v_mm: 0.0
+  target_piece_gap_mm: 1.0
+  target_rotation_degrees: 270.0
   target_width_mm: 100.0
   templates:
   - id: 1
@@ -93,7 +112,7 @@ motion:
   baudrate: 115200
   calibration_valid: true
   home_x: 23.5
-  home_y: 24.8
+  home_y: 60.0
   heartbeat_timeout_seconds: 30.0
   keepalive_ack_timeout_seconds: 1.2
   keepalive_interval_seconds: 0.4
@@ -127,9 +146,11 @@ system:
   log_level: INFO
   name: JETSON PUZZLE // E
   port: 8080
+  time_limit_action: warn_only
   time_limit_seconds: 120
 verification:
   correction_mode: safe_stop
+  final_enabled: false
   final_frames: 7
   frame_timeout_seconds: 3.0
   fusion_frames: 10
@@ -138,7 +159,7 @@ verification:
   min_coverage: 0.88
   min_precision: 0.8
   roi_margin_px: 12
-  step_enabled: true
+  step_enabled: false
   step_frames: 5
 vision:
   background_path: /home/jetson/jetson_puzzle/data/calibration/background.jpg

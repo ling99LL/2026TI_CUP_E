@@ -201,10 +201,22 @@
     elements.globalStatus.className = `status-pill ${className}`;
     elements.globalStatusText.textContent = status.state_label;
     elements.motionMode.textContent = `MOTION / ${status.motion.mode.toUpperCase()}`;
-    elements.countdown.textContent = formatTime(status.remaining_seconds);
+    const timeLimitExceeded = Boolean(status.time_limit_exceeded);
+    elements.countdown.textContent = timeLimitExceeded
+      ? `+${formatTime(status.overtime_seconds || 0)}`
+      : formatTime(status.remaining_seconds);
+    elements.countdown.title = timeLimitExceeded
+      ? "已超过 120 秒，任务继续执行"
+      : "120 秒任务计时";
+    elements.countdown.style.color = timeLimitExceeded ? "var(--red)" : "";
     const ratio = Math.max(
       0,
-      Math.min(1, status.remaining_seconds / status.time_limit_seconds),
+      Math.min(
+        1,
+        timeLimitExceeded
+          ? 0
+          : status.remaining_seconds / status.time_limit_seconds,
+      ),
     );
     elements.clockProgress.style.width = `${ratio * 100}%`;
     elements.clockProgress.style.background =

@@ -15,6 +15,7 @@ import traceback
 import cv2
 import numpy as np
 
+from .audio import CompletionSound
 from .camera import CameraWorker
 from .motion import MotionLink
 from .vision import VisionPipeline
@@ -140,6 +141,7 @@ class PuzzleController:
         )
         self.final_verify_started = 0.0
         self.verification_report = None
+        self.time_limit_warning_emitted = False
         self.result_message = "选择任务后开始"
         self.latest_result = None
         self.latest_frame = None
@@ -147,6 +149,10 @@ class PuzzleController:
         self.last_status_update = time.monotonic()
         self.events = collections.deque(maxlen=240)
         self.event_id = 0
+        self.completion_sound = CompletionSound(
+            config.get("audio", {}),
+            self.add_event,
+        )
         self.jpeg_condition = threading.Condition()
         self.jpeg_bytes = None
         self.jpeg_version = 0
@@ -652,6 +658,7 @@ class PuzzleController:
             self.current_phase = "EXPOSURE"
             self.final_verify_started = 0.0
             self.verification_report = None
+            self.time_limit_warning_emitted = False
             self.vision.last_plan = None
             self.vision.last_plan_mode = None
             self.vision.reset_stability()
@@ -712,6 +719,7 @@ class PuzzleController:
             self.vision.reset_stability()
             self.stable_samples.clear()
             self.verification_report = None
+            self.time_limit_warning_emitted = False
             target_state = (
                 "WAIT_START"
                 if self.camera.health()["connected"]
@@ -750,13 +758,36 @@ class PuzzleController:
             if self.state not in ACTIVE_STATES:
                 return
             if self._time_budget_expired():
-                self.run_abort_event.set()
-                self.motion.abort("TIMEOUT")
-                self.run_finished_at = now
-                self.current_phase = "TIMEOUT"
-                self._set_state("SAFE_STOP", "超过 120 秒，已安全停止")
-                self._write_result(False, "time limit exceeded")
-                return
+                limit = float(
+                    self.config["system"].get("time_limit_seconds", 120)
+                )
+                action = str(
+                    self.config["system"].get(
+                        "time_limit_action",
+                        "warn_only",
+                    )
+                ).lower()
+                if action == "safe_stop":
+                    self.run_abort_event.set()
+                    self.motion.abort("TIMEOUT")
+                    self.run_finished_at = now
+                    self.current_phase = "TIMEOUT"
+                    self._set_state(
+                        "SAFE_STOP",
+                        "超过 {:.0f} 秒，已安全停止".format(limit),
+                    )
+                    self._write_result(False, "time limit exceeded")
+                    return
+                if not self.time_limit_warning_emitted:
+                    self.time_limit_warning_emitted = True
+                    self.add_event(
+                        "warning",
+                        "超过 {:.0f} 秒，任务继续执行".format(limit),
+                        {
+                            "policy": "warn_only",
+                            "elapsed_seconds": round(self.elapsed_seconds(), 2),
+                        },
+                    )
             camera_health = self.camera.health()
             if not camera_health["connected"]:
                 self.run_abort_event.set()
@@ -1023,6 +1054,7 @@ class PuzzleController:
                     "任务完成",
                     {"elapsed_seconds": round(self.elapsed_seconds(), 2)},
                 )
+                self.completion_sound.play_async(self.run_id)
 
     def _start_execution(self):
         if self.execution_thread and self.execution_thread.is_alive():
@@ -1160,6 +1192,7 @@ class PuzzleController:
                     phase,
                 ),
                 self._verify_placed_step,
+                lambda step: self._final_place_completed(plan_id, step),
             )
         except Exception as error:
             ok, message = False, str(error)
@@ -1172,6 +1205,29 @@ class PuzzleController:
                 self.current_phase = "FAULT"
                 self._set_state("ERROR", "执行失败：{}".format(message))
                 self._write_result(False, message)
+                return
+            final_verification_enabled = bool(
+                self.config.get("verification", {}).get(
+                    "final_enabled",
+                    True,
+                )
+            )
+            if not final_verification_enabled:
+                self.run_finished_at = time.monotonic()
+                self.current_phase = "DONE"
+                self.verification_report = None
+                message = "执行完成（最终视觉复检已关闭）"
+                self._set_state("DONE", message)
+                self._write_result(True, message)
+                self.add_event(
+                    "success",
+                    "任务完成",
+                    {
+                        "elapsed_seconds": round(self.elapsed_seconds(), 2),
+                        "final_verification": "disabled",
+                    },
+                )
+                self.completion_sound.play_async(self.run_id)
                 return
             self.current_phase = "VERIFY"
             self.final_verify_started = time.monotonic()
@@ -1192,6 +1248,28 @@ class PuzzleController:
                 if plan_id != self.run_id or self.state != "FINAL_VERIFY":
                     return
                 self.verification_report = self._public_verification(report)
+
+    def _final_place_completed(self, plan_id, step):
+        with self.lock:
+            if (
+                plan_id != self.run_id
+                or self.state != "EXECUTE"
+                or self.run_abort_event.is_set()
+            ):
+                return
+            self.current_step = int(step["order"])
+            self.current_phase = "FINAL_PLACE_DONE"
+            self.result_message = "最后一片已放置，正在回原点"
+            run_id = self.run_id
+            self.add_event(
+                "success",
+                "最后一片已放置，立即播放完成提示音",
+                {
+                    "step": int(step["order"]),
+                    "piece_id": int(step["piece_id"]),
+                },
+            )
+        self.completion_sound.play_async(run_id)
 
     def _motion_progress(self, plan_id, step, phase):
         with self.lock:
@@ -1607,6 +1685,10 @@ class PuzzleController:
             limit = float(self.config["system"].get("time_limit_seconds", 120))
             elapsed = self.elapsed_seconds()
             remaining = max(0.0, limit - elapsed) if self.run_started_at else limit
+            time_limit_exceeded = bool(
+                self.run_started_at is not None and elapsed >= limit
+            )
+            overtime = max(0.0, elapsed - limit) if self.run_started_at else 0.0
             detections = (
                 self.vision.public_detections(
                     self.latest_result.get("detections", [])
@@ -1761,6 +1843,11 @@ class PuzzleController:
                 "elapsed_seconds": round(elapsed, 1),
                 "remaining_seconds": round(remaining, 1),
                 "time_limit_seconds": int(limit),
+                "time_limit_exceeded": time_limit_exceeded,
+                "time_limit_action": str(
+                    self.config["system"].get("time_limit_action", "warn_only")
+                ),
+                "overtime_seconds": round(overtime, 1),
                 "current_phase": self.current_phase,
                 "current_step": int(self.current_step),
                 "steps_total": int(steps_total),

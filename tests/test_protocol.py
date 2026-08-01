@@ -439,15 +439,18 @@ class ProtocolTests(unittest.TestCase):
         )
         progress = []
         verified = []
+        final_places = []
         ok, message = motion._execute_serial(
             "plan-1",
             one_piece_plan(),
             lambda step, phase: progress.append((step["piece_id"], phase)),
             lambda step: verified.append(step["piece_id"]) or (True, "ok"),
+            final_place_callback=lambda step: final_places.append(step["piece_id"]),
         )
         self.assertTrue(ok, message)
         self.assertEqual(message, "motion complete")
         self.assertEqual(verified, [4])
+        self.assertEqual(final_places, [4])
         self.assertEqual(sent[0], ("ORIGIN", ("1.5", "4.5", "179.0", "297.0")))
         self.assertEqual(sent[1], ("PLAN", ("plan-1", "FIXED", "1", "10")))
         action_frames = [frame for frame in sent if frame[0] == "ACTION"]
@@ -561,16 +564,19 @@ class ProtocolTests(unittest.TestCase):
                 )
             )
         motion._messages.put(protocol_frame("PLACE_DONE", "plan-1", 7, 4))
+        final_places = []
         ok, message = motion._execute_serial(
             "plan-1",
             one_piece_plan(),
             lambda step, phase: None,
             lambda step: (False, "vision mismatch"),
+            final_place_callback=lambda step: final_places.append(step["piece_id"]),
         )
         self.assertFalse(ok)
         self.assertEqual(message, "vision mismatch")
         self.assertEqual(sent[-1], ("STOP", ("plan-1", "VISION_VERIFY")))
         self.assertFalse(any(frame[0] == "CONTINUE" for frame in sent))
+        self.assertEqual(final_places, [])
 
 
 if __name__ == "__main__":

@@ -1388,17 +1388,53 @@ class VisionPipeline:
         if len(detections) != int(self.fixed_config.get("expected_pieces", 4)):
             return None
         templates = []
-        target_center = regions["goal_center_mm"]
+        target_center_offset_u = float(
+            self.fixed_config.get("target_center_offset_u_mm", 0.0)
+        )
+        target_center_offset_v = float(
+            self.fixed_config.get("target_center_offset_v_mm", 0.0)
+        )
+        if not math.isfinite(target_center_offset_u) or not math.isfinite(
+            target_center_offset_v
+        ):
+            return None
+        target_center = (
+            regions["goal_center_mm"][0] + target_center_offset_u,
+            regions["goal_center_mm"][1] + target_center_offset_v,
+        )
         width = float(self.fixed_config.get("target_width_mm", 100.0))
         height = float(self.fixed_config.get("target_height_mm", 60.0))
+        gap_mm = float(self.fixed_config.get("target_piece_gap_mm", 0.0))
+        if not math.isfinite(gap_mm) or gap_mm < 0.0 or gap_mm > 3.0:
+            return None
+        gap_offsets = self.fixed_config.get("gap_offsets_per_mm", {})
         offset_x = target_center[0] - width * 0.5
         offset_y = target_center[1] - height * 0.5
         rotation = math.radians(
             float(self.fixed_config.get("target_rotation_degrees", 0.0))
         )
         for template_config in self.fixed_config.get("templates", []):
+            piece_id = int(template_config["id"])
+            unit_offset = gap_offsets.get(
+                str(piece_id),
+                gap_offsets.get(piece_id),
+            )
+            if unit_offset is None:
+                unit_offset = (0.0, 0.0)
+            if not isinstance(unit_offset, (list, tuple)) or len(unit_offset) != 2:
+                return None
+            try:
+                gap_offset_x = gap_mm * float(unit_offset[0])
+                gap_offset_y = gap_mm * float(unit_offset[1])
+            except (TypeError, ValueError):
+                return None
+            if not math.isfinite(gap_offset_x) or not math.isfinite(gap_offset_y):
+                return None
             base = [
-                (float(point[0]) + offset_x, float(point[1]) + offset_y)
+                (
+                    float(point[0]) + offset_x + gap_offset_x,
+                    float(point[1]) + offset_y + gap_offset_y,
+                )
                 for point in template_config["vertices"]
             ]
             if abs(rotation) > 1.0e-6:
@@ -1416,7 +1452,7 @@ class VisionPipeline:
                 ]
             templates.append(
                 {
-                    "id": int(template_config["id"]),
+                    "id": piece_id,
                     "order": int(template_config["order"]),
                     "points_mm": base,
                 }
@@ -1508,6 +1544,7 @@ class VisionPipeline:
             "candidate_count": 1,
             "nodes": 1,
             "elapsed_ms": 0,
+            "piece_gap_mm": gap_mm,
             "confidence": max(0.0, min(1.0, 1.0 - score)),
         }
 
