@@ -26,6 +26,8 @@
     detectionList: byId("detection-list"),
     eventLog: byId("event-log"),
     selectedTaskName: byId("selected-task-name"),
+    preview: byId("preview-button"),
+    previewClear: byId("preview-clear-button"),
     start: byId("start-button"),
     stop: byId("stop-button"),
     reset: byId("reset-button"),
@@ -35,6 +37,8 @@
     stateMessage: byId("state-message"),
     progress: byId("progress-fill"),
     planSize: byId("plan-size"),
+    planTitle: byId("plan-title"),
+    planPanel: byId("plan-panel"),
     planConfidence: byId("plan-confidence"),
     stepList: byId("step-list"),
     serialDot: byId("serial-dot"),
@@ -43,6 +47,12 @@
     diskFree: byId("disk-free"),
     toast: byId("toast"),
     backgroundDialog: byId("background-dialog"),
+    calibration: byId("calibration-button"),
+    calibrationDialog: byId("calibration-dialog"),
+    calibrationSubmit: byId("calibration-submit"),
+    calibrationClear: byId("calibration-clear-btn"),
+    calibrationCanvas: byId("calibration-canvas"),
+    calibrationPoints: byId("calibration-points"),
   };
 
   const modeNames = {
@@ -65,6 +75,7 @@
   let pollTimer = null;
   let toastTimer = null;
   let requestPending = false;
+  let previewPending = false;
   let abortPending = false;
   let pendingMode = null;
   let consecutiveFailures = 0;
@@ -151,7 +162,12 @@
   }
 
   async function chooseMode(mode) {
-    if (requestPending || latestStatus?.running || mode === selectedMode) return;
+    if (
+      requestPending ||
+      previewPending ||
+      latestStatus?.running ||
+      mode === selectedMode
+    ) return;
     const previous = selectedMode;
     selectModeLocally(mode);
     requestPending = true;
@@ -216,9 +232,18 @@
   function updateMetrics(status) {
     const vision = status.vision;
     const plan = status.plan;
+    const preview = status.preview || {};
     elements.pieces.textContent = String(vision.pieces);
     if (!vision.paper_detected) {
       elements.stability.textContent = "未检测到 A4 工作区";
+    } else if (preview.status === "planning") {
+      elements.stability.textContent = "正在生成规划预览";
+    } else if (preview.active) {
+      elements.stability.textContent = "路径已叠加 · NO TX";
+    } else if (
+      Number(preview.sample_count || 0) < Number(preview.required_samples || 10)
+    ) {
+      elements.stability.textContent = `预览采样 ${preview.sample_count || 0}/${preview.required_samples || 10}`;
     } else if (vision.stable) {
       elements.stability.textContent = "场景已锁定";
     } else {
@@ -296,8 +321,11 @@
 
   function updatePlan(status) {
     const plan = status.plan;
+    const isPreview = plan?.kind === "preview" || plan?.preview === true;
+    elements.planPanel.classList.toggle("preview-active", isPreview);
     elements.stepList.replaceChildren();
     if (!plan || !plan.steps.length) {
+      elements.planTitle.textContent = "动作序列";
       elements.planSize.textContent = "等待规划";
       elements.planConfidence.textContent = "CONF —";
       const empty = document.createElement("div");
@@ -310,18 +338,50 @@
       elements.stepList.appendChild(empty);
       return;
     }
+    elements.planTitle.textContent = isPreview
+      ? "规划预览 · 未发送下位机"
+      : "动作序列";
     elements.planSize.textContent = `${plan.long_side_mm.toFixed(1)} × ${plan.short_side_mm.toFixed(1)} mm · ${plan.steps.length} 步`;
-    elements.planConfidence.textContent = `CONF ${(plan.confidence * 100).toFixed(0)}%`;
+    elements.planConfidence.textContent = `${isPreview ? "PREVIEW" : "CONF"} ${(plan.confidence * 100).toFixed(0)}%`;
     plan.steps.forEach((step) => {
+      const motionStep = Array.isArray(status.motion?.plan_steps)
+        ? status.motion.plan_steps.find(
+          (item) => item.order === step.order && item.piece_id === step.piece_id,
+        )
+        : null;
+      const paperLong = Number(status.motion?.paper_long_mm);
+      const canConvertVisionCoordinates =
+        Number.isFinite(paperLong) &&
+        Array.isArray(step.source_mm) && step.source_mm.length === 2 &&
+        Array.isArray(step.target_mm) && step.target_mm.length === 2;
+      const derivedSourceBoard = canConvertVisionCoordinates
+        ? [Number(step.source_mm[1]), paperLong - Number(step.source_mm[0])]
+        : null;
+      const derivedTargetBoard = canConvertVisionCoordinates
+        ? [Number(step.target_mm[1]), paperLong - Number(step.target_mm[0])]
+        : null;
+      const sourceBoard =
+        step.source_board_mm || motionStep?.source_board_mm || derivedSourceBoard;
+      const targetBoard =
+        step.target_board_mm || motionStep?.target_board_mm || derivedTargetBoard;
+      const hasBoardCoordinates =
+        Array.isArray(sourceBoard) && sourceBoard.length === 2 &&
+        Array.isArray(targetBoard) && targetBoard.length === 2 &&
+        sourceBoard.every((value) => Number.isFinite(Number(value))) &&
+        targetBoard.every((value) => Number.isFinite(Number(value)));
+      const sourceCoordinates = hasBoardCoordinates ? sourceBoard : step.source_mm;
+      const targetCoordinates = hasBoardCoordinates ? targetBoard : step.target_mm;
+      const formatCoordinates = (coordinates) =>
+        coordinates.map((value) => Number(value).toFixed(1)).join(", ");
       const row = document.createElement("div");
       row.className = "step-row";
-      if (status.current_step === step.order && status.running) {
+      if (!isPreview && status.current_step === step.order && status.running) {
         row.classList.add("active");
-      } else if (
+      } else if (!isPreview && (
         status.current_step > step.order ||
         status.state === "DONE" ||
         status.state === "FINAL_VERIFY"
-      ) {
+      )) {
         row.classList.add("done");
       }
       const order = document.createElement("span");
@@ -332,7 +392,9 @@
       const title = document.createElement("strong");
       title.textContent = `P${step.piece_id} · 移动 ${step.distance_mm.toFixed(1)} mm`;
       const coordinates = document.createElement("span");
-      coordinates.textContent = `(${step.source_mm[0]}, ${step.source_mm[1]}) → (${step.target_mm[0]}, ${step.target_mm[1]})`;
+      coordinates.textContent = hasBoardCoordinates
+        ? `机床 X/Y (${formatCoordinates(sourceCoordinates)}) → (${formatCoordinates(targetCoordinates)}) mm`
+        : `视觉 U/V (${formatCoordinates(sourceCoordinates)}) → (${formatCoordinates(targetCoordinates)}) mm`;
       main.append(title, coordinates);
       const rotation = document.createElement("span");
       rotation.className = "step-rotation";
@@ -358,15 +420,46 @@
 
   function updateControls(status) {
     const controls = status.controls || {};
-    const modeLocked = status.running || Boolean(pendingMode);
+    const preview = status.preview || {};
+    const modeLocked =
+      status.running ||
+      Boolean(pendingMode) ||
+      previewPending ||
+      preview.status === "planning";
     taskCards.forEach((card) => {
       card.disabled = modeLocked;
     });
-    elements.start.disabled = !controls.can_start || requestPending;
+    elements.start.disabled =
+      !controls.can_start || requestPending || previewPending;
+    elements.preview.disabled =
+      !controls.can_preview || requestPending || previewPending;
+    elements.previewClear.disabled =
+      !controls.can_clear_preview || requestPending || previewPending;
     elements.stop.disabled = !controls.can_abort || abortPending;
-    elements.reset.disabled = !controls.can_reset || requestPending;
+    elements.reset.disabled =
+      !controls.can_reset || requestPending || previewPending;
     elements.background.disabled =
-      !controls.can_capture_background || requestPending;
+      !controls.can_capture_background || requestPending || previewPending;
+    elements.calibration.disabled =
+      !controls.can_calibrate || requestPending || previewPending;
+
+    const previewStrong = elements.preview.querySelector("strong");
+    const previewSmall = elements.preview.querySelector("small");
+    if (preview.status === "planning" || previewPending) {
+      previewStrong.textContent = "正在规划预览";
+      previewSmall.textContent = "VISION ONLY · NO SERIAL TX";
+    } else if (preview.active) {
+      previewStrong.textContent = "重新规划预览";
+      previewSmall.textContent = "LIVE OVERLAY · NO MOTION · NO TX · P";
+    } else if (
+      Number(preview.sample_count || 0) < Number(preview.required_samples || 10)
+    ) {
+      previewStrong.textContent = `预览采样 ${preview.sample_count || 0}/${preview.required_samples || 10}`;
+      previewSmall.textContent = "KEEP PIECES STILL · NO SERIAL TX";
+    } else {
+      previewStrong.textContent = "规划预览";
+      previewSmall.textContent = "LIVE PATH · NO MOTION · NO SERIAL TX · P";
+    }
 
     const startStrong = elements.start.querySelector("strong");
     const startSmall = elements.start.querySelector("small");
@@ -407,6 +500,45 @@
       if (consecutiveFailures >= 1) markStale();
     } finally {
       pollTimer = window.setTimeout(poll, 450);
+    }
+  }
+
+  async function requestPlanPreview() {
+    if (previewPending || elements.preview.disabled) return;
+    previewPending = true;
+    updateControls(latestStatus || {
+      controls: {},
+      preview: {},
+      state: "",
+      running: false,
+    });
+    try {
+      const payload = await api("/api/v1/plans/preview", {
+        method: "POST",
+        body: JSON.stringify({ mode: selectedMode }),
+      });
+      showToast(`${payload.message} · ${payload.preview_id}`);
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      previewPending = false;
+    }
+  }
+
+  async function clearPlanPreview() {
+    if (previewPending || elements.previewClear.disabled) return;
+    previewPending = true;
+    elements.previewClear.disabled = true;
+    try {
+      const payload = await api("/api/v1/plans/preview/clear", {
+        method: "POST",
+        body: "{}",
+      });
+      showToast(payload.message);
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      previewPending = false;
     }
   }
 
@@ -500,6 +632,8 @@
     });
   });
   elements.start.addEventListener("click", startMission);
+  elements.preview.addEventListener("click", requestPlanPreview);
+  elements.previewClear.addEventListener("click", clearPlanPreview);
   elements.stop.addEventListener("click", stopMission);
   elements.reset.addEventListener("click", resetSystem);
   elements.background.addEventListener("click", () => {
@@ -560,18 +694,193 @@
     if (
       event.target instanceof HTMLInputElement ||
       event.target instanceof HTMLTextAreaElement ||
-      elements.backgroundDialog.open
+      elements.backgroundDialog.open ||
+      elements.calibrationDialog.open
     ) {
       return;
     }
     if (event.key === "1") chooseMode("fixed");
     if (event.key === "2") chooseMode("geometry");
     if (event.key === "3") chooseMode("texture");
+    if (event.key.toLowerCase() === "p" && !interactiveTarget) {
+      requestPlanPreview();
+    }
     if (event.code === "Space" && !interactiveTarget) {
       event.preventDefault();
       startMission();
     }
     if (event.key === "Escape") stopMission();
+  });
+
+
+  /* ---- calibration interaction ---- */
+  const cal = {
+    image: null,
+    points: [],
+  };
+  const CAL_COLORS = ["#FF4444", "#44FF44", "#4488FF", "#FFAA00"];
+  const CAL_LABELS = ["\u5de6\u4e0a", "\u53f3\u4e0a", "\u53f3\u4e0b", "\u5de6\u4e0b"];
+
+  async function enterCalibration() {
+    try {
+      const resp = await fetch("/api/v1/calibration/snapshot", { cache: "no-store" });
+      if (!resp.ok) throw new Error("\u6444\u50cf\u5934\u672a\u5c31\u7eea");
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      cal.image = new Image();
+      cal.image.src = url;
+      const savedPoints = latestStatus?.vision?.manual_paper_quad_px;
+      cal.points = Array.isArray(savedPoints)
+        ? savedPoints.map((point) => [Number(point[0]), Number(point[1])])
+        : [];
+      cal.image.onload = function () {
+        const canvas = elements.calibrationCanvas;
+        canvas.width = cal.image.naturalWidth;
+        canvas.height = cal.image.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(cal.image, 0, 0);
+        if (cal.points.length) {
+          redrawCalibration();
+          updateCalibrationBadges();
+        }
+      };
+      elements.calibrationSubmit.disabled = cal.points.length !== 4;
+      updateCalibrationBadges();
+      elements.calibrationDialog.showModal();
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  elements.calibrationCanvas.addEventListener("click", function (e) {
+    if (!cal.image || cal.points.length >= 4) return;
+    const canvas = elements.calibrationCanvas;
+    const rect = canvas.getBoundingClientRect();
+    const sx = canvas.width / rect.width;
+    const sy = canvas.height / rect.height;
+    const x = (e.clientX - rect.left) * sx;
+    const y = (e.clientY - rect.top) * sy;
+    cal.points.push([Math.round(x), Math.round(y)]);
+    redrawCalibration();
+    updateCalibrationBadges();
+    if (cal.points.length === 4) {
+      elements.calibrationSubmit.disabled = false;
+    }
+  });
+
+  elements.calibrationCanvas.addEventListener("contextmenu", function (e) {
+    e.preventDefault();
+    if (cal.points.length > 0) {
+      cal.points.pop();
+      redrawCalibration();
+      updateCalibrationBadges();
+      elements.calibrationSubmit.disabled = true;
+    }
+  });
+
+  elements.calibrationCanvas.addEventListener("wheel", function (e) {
+    if (cal.points.length > 0) {
+      e.preventDefault();
+      cal.points.pop();
+      redrawCalibration();
+      updateCalibrationBadges();
+      elements.calibrationSubmit.disabled = true;
+    }
+  });
+
+  function redrawCalibration() {
+    const canvas = elements.calibrationCanvas;
+    const ctx = canvas.getContext("2d");
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (cal.image) ctx.drawImage(cal.image, 0, 0);
+
+    if (cal.points.length >= 2) {
+      ctx.strokeStyle = "rgba(0, 178, 255, 0.7)";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([8, 4]);
+      ctx.beginPath();
+      cal.points.forEach(function (p, i) {
+        i === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1]);
+      });
+      if (cal.points.length === 4) ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    cal.points.forEach(function (p, i) {
+      var c = CAL_COLORS[i];
+      ctx.shadowColor = c;
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(p[0], p[1], 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p[0] - 16, p[1]);
+      ctx.lineTo(p[0] + 16, p[1]);
+      ctx.moveTo(p[0], p[1] - 16);
+      ctx.lineTo(p[0], p[1] + 16);
+      ctx.stroke();
+
+      ctx.fillStyle = c;
+      ctx.font = "bold 18px monospace";
+      ctx.fillText(CAL_LABELS[i], p[0] + 16, p[1] - 8);
+    });
+  }
+
+  function updateCalibrationBadges() {
+    elements.calibrationPoints.innerHTML = CAL_LABELS.map(function (label, i) {
+      var pt = cal.points[i];
+      var text = pt ? "X:" + pt[0] + " Y:" + pt[1] : "\u7b49\u5f85\u70b9\u51fb\u2026";
+      return '<span style="color:' + CAL_COLORS[i] + ';font-weight:bold">\u25cf ' + label + "</span> <span style=\"color:#888\">" + text + "</span>";
+    }).join("\u00a0\u00a0|\u00a0\u00a0");
+  }
+
+  async function submitCalibration() {
+    try {
+      var payload = await api("/api/v1/calibration/paper", {
+        method: "POST",
+        body: JSON.stringify({ corners: cal.points }),
+      });
+      showToast(payload.message);
+      elements.calibrationDialog.close();
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  async function clearCalibration() {
+    try {
+      var payload = await api("/api/v1/calibration/paper/clear", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      showToast(payload.message);
+      cal.points = [];
+      redrawCalibration();
+      updateCalibrationBadges();
+      elements.calibrationDialog.close();
+    } catch (e) {
+      showToast(e.message, true);
+    }
+  }
+
+  elements.calibration.addEventListener("click", enterCalibration);
+  elements.calibrationSubmit.addEventListener("click", function (e) {
+    e.preventDefault();
+    submitCalibration();
+  });
+  elements.calibrationClear.addEventListener("click", function (e) {
+    e.preventDefault();
+    clearCalibration();
+  });
+  elements.calibrationDialog.addEventListener("close", function () {
+    if (cal.image && cal.image.src) URL.revokeObjectURL(cal.image.src);
+    cal.image = null;
   });
 
   selectModeLocally("fixed");

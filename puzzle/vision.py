@@ -39,20 +39,29 @@ def _points_contour(points, dtype=np.float32):
 
 
 def _order_quad(points):
-    array = np.asarray(points, dtype=np.float32)
-    sums = array.sum(axis=1)
-    differences = np.diff(array, axis=1).reshape(-1)
-    ordered = np.asarray(
-        [
-            array[np.argmin(sums)],
-            array[np.argmin(differences)],
-            array[np.argmax(sums)],
-            array[np.argmax(differences)],
-        ],
-        dtype=np.float32,
-    )
-    if len({(round(float(p[0]), 2), round(float(p[1]), 2)) for p in ordered}) != 4:
+    try:
+        array = np.asarray(points, dtype=np.float32)
+    except (TypeError, ValueError):
         return None
+    if array.shape != (4, 2) or not np.all(np.isfinite(array)):
+        return None
+    hull = cv2.convexHull(array.reshape((-1, 1, 2)), returnPoints=True)
+    if hull is None or hull.reshape((-1, 2)).shape[0] != 4:
+        return None
+    hull = hull.reshape((-1, 2))
+    center = np.mean(hull, axis=0)
+    angles = np.arctan2(hull[:, 1] - center[1], hull[:, 0] - center[0])
+    ordered = hull[np.argsort(angles)]
+    start = int(np.argmin(ordered[:, 0] + ordered[:, 1]))
+    ordered = np.roll(ordered, -start, axis=0).astype(np.float32)
+    signed_area = 0.5 * float(
+        np.sum(
+            ordered[:, 0] * np.roll(ordered[:, 1], -1)
+            - ordered[:, 1] * np.roll(ordered[:, 0], -1)
+        )
+    )
+    if signed_area < 0.0:
+        ordered = ordered[[0, 3, 2, 1]]
     return ordered
 
 
@@ -84,7 +93,12 @@ class VisionPipeline:
             )
         )
         self.paper_locked_quad = None
+        self.manual_paper_quad = None
+        self.manual_paper_valid = False
+        self.manual_paper_invalid_frames = 0
+        self.manual_paper_color_coverage = None
         self.paper_invalid_frames = 0
+        self.last_plan_error = ""
         self._load_background()
 
     def _load_background(self):
@@ -161,16 +175,44 @@ class VisionPipeline:
             "height_mm": height_mm,
         }
 
-    def _paper_dark_coverage(self, frame, quad):
+    def _paper_color_mask(self, frame):
+        """Segment the configured A4 surface color."""
+        color_mode = str(
+            self.vision_config.get("paper_color_mode", "black")
+        ).lower()
+        if color_mode == "blue":
+            hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+            lower = np.asarray(
+                [
+                    int(self.vision_config.get("paper_blue_h_min", 80)),
+                    int(self.vision_config.get("paper_blue_s_min", 35)),
+                    int(self.vision_config.get("paper_blue_v_min", 60)),
+                ],
+                dtype=np.uint8,
+            )
+            upper = np.asarray(
+                [
+                    int(self.vision_config.get("paper_blue_h_max", 115)),
+                    255,
+                    255,
+                ],
+                dtype=np.uint8,
+            )
+            return cv2.inRange(hsv, lower, upper)
+
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         threshold = int(self.vision_config.get("paper_black_max", 105))
-        _, dark = cv2.threshold(
+        _, color_mask = cv2.threshold(
             gray,
             threshold,
             255,
             cv2.THRESH_BINARY_INV,
         )
-        mask = np.zeros(gray.shape, dtype=np.uint8)
+        return color_mask
+
+    def _paper_color_coverage(self, frame, quad):
+        color_mask = self._paper_color_mask(frame)
+        mask = np.zeros(color_mask.shape, dtype=np.uint8)
         cv2.fillPoly(
             mask,
             [np.asarray(quad, dtype=np.int32).reshape((-1, 1, 2))],
@@ -191,17 +233,149 @@ class VisionPipeline:
         if mask_area <= 0:
             return 0.0
         return float(
-            cv2.countNonZero(cv2.bitwise_and(dark, mask))
+            cv2.countNonZero(cv2.bitwise_and(color_mask, mask))
         ) / float(mask_area)
+
+    def _paper_dark_coverage(self, frame, quad):
+        """Backward-compatible alias for older tests and configurations."""
+        return self._paper_color_coverage(frame, quad)
+
+    @staticmethod
+    def order_paper_quad(points):
+        """Return paper corners as top-left, top-right, bottom-right, bottom-left."""
+        return _order_quad(points)
+
+    def normalize_manual_paper_quad(self, quad, frame_width, frame_height):
+        """Order and geometrically validate manual corners in detection pixels."""
+        ordered = _order_quad(quad)
+        if ordered is None:
+            return None, "纸框角点必须是 4 个不同的有限坐标", None
+
+        width = int(frame_width)
+        height = int(frame_height)
+        if width <= 0 or height <= 0:
+            return None, "当前画面尺寸无效", None
+        if (
+            np.any(ordered[:, 0] < 0.0)
+            or np.any(ordered[:, 0] > float(width - 1))
+            or np.any(ordered[:, 1] < 0.0)
+            or np.any(ordered[:, 1] > float(height - 1))
+        ):
+            return None, "纸框角点超出当前画面", None
+        contour = ordered.reshape((-1, 1, 2))
+        if not cv2.isContourConvex(contour):
+            return None, "纸框角点未构成凸四边形", None
+
+        frame_area = float(width * height)
+        area = abs(float(cv2.contourArea(contour)))
+        area_ratio = area / max(frame_area, 1.0)
+        minimum_area_ratio = float(
+            self.vision_config.get("paper_min_area_ratio", 0.30)
+        )
+        maximum_area_ratio = float(
+            self.vision_config.get("paper_max_area_ratio", 0.80)
+        )
+        if not minimum_area_ratio <= area_ratio <= maximum_area_ratio:
+            return None, "纸框面积不符合 A4 工作区范围", None
+
+        edges = [
+            float(np.linalg.norm(ordered[(index + 1) % 4] - ordered[index]))
+            for index in range(4)
+        ]
+        if min(edges) < 20.0:
+            return None, "纸框边长过小", None
+        horizontal_axis = 0.5 * (edges[0] + edges[2])
+        vertical_axis = 0.5 * (edges[1] + edges[3])
+        observed_aspect = max(horizontal_axis, vertical_axis) / max(
+            min(horizontal_axis, vertical_axis),
+            1.0,
+        )
+        expected_aspect = float(self.paper_config["long_mm"]) / float(
+            self.paper_config["short_mm"]
+        )
+        aspect_tolerance = float(
+            self.vision_config.get("paper_aspect_tolerance", 0.18)
+        )
+        if abs(observed_aspect - expected_aspect) > aspect_tolerance:
+            return None, "纸框长宽比不符合 A4", None
+
+        orientation = str(
+            self.paper_config.get("orientation", "portrait")
+        ).lower()
+        minimum_axis_ratio = float(
+            self.vision_config.get("paper_orientation_min_axis_ratio", 1.12)
+        )
+        if (
+            orientation == "landscape"
+            and horizontal_axis < vertical_axis * minimum_axis_ratio
+        ) or (
+            orientation == "portrait"
+            and vertical_axis < horizontal_axis * minimum_axis_ratio
+        ):
+            return None, "纸框方向与当前 A4 配置不一致", None
+
+        paper = self._paper_from_quad(ordered)
+        if (
+            not np.all(np.isfinite(paper["pixel_to_mm"]))
+            or not np.all(np.isfinite(paper["mm_to_pixel"]))
+            or abs(float(np.linalg.det(paper["pixel_to_mm"]))) < 1.0e-12
+            or abs(float(np.linalg.det(paper["mm_to_pixel"]))) < 1.0e-12
+        ):
+            return None, "纸框透视变换无效", None
+        return ordered, "纸框几何校验通过", {
+            "area_ratio": area_ratio,
+            "observed_aspect": observed_aspect,
+        }
+
+    def validate_manual_paper_quad(self, frame, quad):
+        """Validate a manually selected A4 quadrilateral against the live frame."""
+        if frame is None:
+            return False, "摄像头画面不可用", None
+        frame = self._prepare_frame(frame)
+        height, width = frame.shape[:2]
+        ordered, message, metrics = self.normalize_manual_paper_quad(
+            quad,
+            width,
+            height,
+        )
+        if ordered is None:
+            return False, message, metrics
+
+        color_coverage = self._paper_color_coverage(frame, ordered)
+        minimum_color_coverage = float(
+            self.vision_config.get(
+                "paper_lock_min_color_coverage",
+                self.vision_config.get("paper_lock_min_dark_coverage", 0.62),
+            )
+        )
+        if color_coverage < minimum_color_coverage:
+            color_name = (
+                "蓝色"
+                if str(self.vision_config.get("paper_color_mode", "black")).lower()
+                == "blue"
+                else "黑色"
+            )
+            return False, "所选区域{}覆盖率不足".format(color_name), {
+                "area_ratio": metrics["area_ratio"],
+                "color_coverage": color_coverage,
+            }
+        return True, "纸框校验通过", {
+            "area_ratio": metrics["area_ratio"],
+            "observed_aspect": metrics["observed_aspect"],
+            "color_coverage": color_coverage,
+        }
 
     def _detect_paper(self, frame):
         locked_quad = getattr(self, "paper_locked_quad", None)
         if locked_quad is not None:
-            coverage = self._paper_dark_coverage(frame, locked_quad)
+            coverage = self._paper_color_coverage(frame, locked_quad)
             minimum_coverage = float(
                 self.vision_config.get(
-                    "paper_lock_min_dark_coverage",
-                    0.62,
+                    "paper_lock_min_color_coverage",
+                    self.vision_config.get(
+                        "paper_lock_min_dark_coverage",
+                        0.62,
+                    ),
                 )
             )
             if coverage >= minimum_coverage:
@@ -227,9 +401,7 @@ class VisionPipeline:
             if samples is not None:
                 samples.clear()
 
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        threshold = int(self.vision_config.get("paper_black_max", 105))
-        _, dark = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY_INV)
+        paper_color_mask = self._paper_color_mask(frame)
 
         open_size = max(
             0,
@@ -242,8 +414,8 @@ class VisionPipeline:
                 cv2.MORPH_RECT,
                 (open_size, open_size),
             )
-            dark = cv2.morphologyEx(
-                dark,
+            paper_color_mask = cv2.morphologyEx(
+                paper_color_mask,
                 cv2.MORPH_OPEN,
                 open_kernel,
                 iterations=1,
@@ -264,15 +436,15 @@ class VisionPipeline:
                 cv2.MORPH_RECT,
                 (close_size, close_size),
             )
-            dark = cv2.morphologyEx(
-                dark,
+            paper_color_mask = cv2.morphologyEx(
+                paper_color_mask,
                 cv2.MORPH_CLOSE,
                 close_kernel,
                 iterations=close_iterations,
             )
 
         contours, _ = cv2.findContours(
-            dark,
+            paper_color_mask,
             cv2.RETR_EXTERNAL,
             cv2.CHAIN_APPROX_SIMPLE,
         )
@@ -292,8 +464,11 @@ class VisionPipeline:
         minimum_rectangularity = float(
             self.vision_config.get("paper_min_rectangularity", 0.82)
         )
-        minimum_dark_coverage = float(
-            self.vision_config.get("paper_min_dark_coverage", 0.70)
+        minimum_color_coverage = float(
+            self.vision_config.get(
+                "paper_min_color_coverage",
+                self.vision_config.get("paper_min_dark_coverage", 0.70),
+            )
         )
         maximum_center_offset = float(
             self.vision_config.get("paper_center_max_offset_ratio", 0.32)
@@ -381,8 +556,8 @@ class VisionPipeline:
             if center_offset > maximum_center_offset:
                 continue
 
-            dark_coverage = self._paper_dark_coverage(frame, ordered)
-            if dark_coverage < minimum_dark_coverage:
+            color_coverage = self._paper_color_coverage(frame, ordered)
+            if color_coverage < minimum_color_coverage:
                 continue
             area_ratio = area / frame_area
             area_error = abs(area_ratio - target_area_ratio)
@@ -400,7 +575,7 @@ class VisionPipeline:
             )
             score = (
                 rectangularity * 0.38
-                + dark_coverage * 0.24
+                + color_coverage * 0.24
                 + aspect_quality * 0.18
                 + area_quality * 0.12
                 + center_quality * 0.08
@@ -567,12 +742,6 @@ class VisionPipeline:
                     (split - goal_split_margin, height_mm - margin_y),
                     (margin_x, height_mm - margin_y),
                 ]
-            goal_center_mm = (
-                (split + width_mm) * 0.5
-                if source_region == "left"
-                else split * 0.5,
-                height_mm * 0.5,
-            )
             split_axis = "x"
         else:
             split = height_mm * split_fraction
@@ -644,20 +813,45 @@ class VisionPipeline:
                     (width_mm - margin_x, split - goal_split_margin),
                     (margin_x, split - goal_split_margin),
                 ]
-            goal_center_mm = (
-                width_mm * 0.5,
-                (split + height_mm) * 0.5
-                if source_region == "upper"
-                else split * 0.5,
-            )
             split_axis = "y"
+        goal_center_mm = polygon_centroid(goal_mm)
+        goal_margin = max(
+            0.0,
+            float(self.paper_config.get("goal_margin_mm", 0.0)),
+        )
+        goal_array = np.asarray(goal_mm, dtype=np.float64)
+        safe_min_x = max(float(np.min(goal_array[:, 0])) + goal_margin, 0.0)
+        safe_max_x = min(
+            float(np.max(goal_array[:, 0])) - goal_margin,
+            width_mm,
+        )
+        safe_min_y = max(float(np.min(goal_array[:, 1])) + goal_margin, 0.0)
+        safe_max_y = min(
+            float(np.max(goal_array[:, 1])) - goal_margin,
+            height_mm,
+        )
+        goal_safe_mm = []
+        if safe_min_x < safe_max_x and safe_min_y < safe_max_y:
+            goal_safe_mm = [
+                (safe_min_x, safe_min_y),
+                (safe_max_x, safe_min_y),
+                (safe_max_x, safe_max_y),
+                (safe_min_x, safe_max_y),
+            ]
         source_px = self._project(source_mm, paper["mm_to_pixel"])
         goal_px = self._project(goal_mm, paper["mm_to_pixel"])
+        goal_safe_px = (
+            self._project(goal_safe_mm, paper["mm_to_pixel"])
+            if goal_safe_mm
+            else []
+        )
         return {
             "source_mm": source_mm,
             "goal_mm": goal_mm,
             "source_px": source_px,
             "goal_px": goal_px,
+            "goal_safe_mm": goal_safe_mm,
+            "goal_safe_px": goal_safe_px,
             "goal_center_mm": goal_center_mm,
             "split_mm": split,
             "split_axis": split_axis,
@@ -671,13 +865,19 @@ class VisionPipeline:
         region_key="source_px",
     ):
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        white_min = int(self.vision_config.get("piece_white_min", 155))
-        _, foreground = cv2.threshold(
-            gray,
-            white_min,
-            255,
-            cv2.THRESH_BINARY,
-        )
+        segmentation_mode = str(
+            self.vision_config.get("piece_segmentation_mode", "white")
+        ).lower()
+        if segmentation_mode == "non_paper_color":
+            foreground = cv2.bitwise_not(self._paper_color_mask(frame))
+        else:
+            white_min = int(self.vision_config.get("piece_white_min", 155))
+            _, foreground = cv2.threshold(
+                gray,
+                white_min,
+                255,
+                cv2.THRESH_BINARY,
+            )
 
         region_mask = np.zeros(gray.shape, dtype=np.uint8)
         region_contour = _points_contour(
@@ -706,8 +906,8 @@ class VisionPipeline:
                 inner_kernel,
                 iterations=1,
             )
-        foreground = cv2.bitwise_and(foreground, region_mask)
-        foreground = cv2.bitwise_and(foreground, paper_mask)
+        allowed_mask = cv2.bitwise_and(region_mask, paper_mask)
+        foreground = cv2.bitwise_and(foreground, allowed_mask)
         open_size = max(
             0,
             int(self.vision_config.get("piece_open_kernel", 3)),
@@ -751,6 +951,41 @@ class VisionPipeline:
                 close_kernel,
                 iterations=close_iterations,
             )
+        foreground = cv2.bitwise_and(foreground, allowed_mask)
+        if (
+            segmentation_mode == "non_paper_color"
+            and self.vision_config.get("piece_reject_boundary_components", True)
+        ):
+            boundary_width = max(
+                1,
+                int(
+                    self.vision_config.get(
+                        "piece_boundary_reject_width_px",
+                        2,
+                    )
+                ),
+            )
+            kernel = cv2.getStructuringElement(
+                cv2.MORPH_RECT,
+                (boundary_width * 2 + 1, boundary_width * 2 + 1),
+            )
+            inner_allowed = cv2.erode(allowed_mask, kernel, iterations=1)
+            boundary = cv2.subtract(allowed_mask, inner_allowed)
+            component_count, labels, _, _ = cv2.connectedComponentsWithStats(
+                foreground,
+                connectivity=8,
+            )
+            if component_count > 1:
+                cleaned = np.zeros_like(foreground)
+                boundary_labels = set(
+                    int(label)
+                    for label in np.unique(labels[boundary > 0])
+                    if int(label) > 0
+                )
+                for label in range(1, component_count):
+                    if label not in boundary_labels:
+                        cleaned[labels == label] = 255
+                foreground = cleaned
         return foreground
 
     def target_piece_mask(self, frame, paper, regions):
@@ -1276,8 +1511,95 @@ class VisionPipeline:
             "confidence": max(0.0, min(1.0, 1.0 - score)),
         }
 
+    def _validate_target_layout(self, plan, paper, regions):
+        """Reject plans whose placed geometry leaves the safe TARGET region."""
+        try:
+            goal = np.asarray(
+                regions["goal_safe_mm"],
+                dtype=np.float64,
+            ).reshape((-1, 2))
+        except (KeyError, TypeError, ValueError):
+            return False, "TARGET 安全边界坐标无效", None
+        if goal.shape[0] < 3 or not np.all(np.isfinite(goal)):
+            return False, "TARGET 安全边界被配置的留边完全占用", None
+        safe_min_x = max(float(np.min(goal[:, 0])), 0.0)
+        safe_max_x = min(float(np.max(goal[:, 0])), float(paper["width_mm"]))
+        safe_min_y = max(float(np.min(goal[:, 1])), 0.0)
+        safe_max_y = min(float(np.max(goal[:, 1])), float(paper["height_mm"]))
+        safe_bounds = [safe_min_x, safe_min_y, safe_max_x, safe_max_y]
+        safe_contour = goal.astype(np.float32).reshape((-1, 1, 2))
+
+        tolerance = 1.0e-3
+        target_contours = {}
+        for item in plan.get("pieces", []):
+            try:
+                points = np.asarray(
+                    item["target_points_mm"],
+                    dtype=np.float64,
+                ).reshape((-1, 2))
+            except (KeyError, TypeError, ValueError):
+                return False, "目标碎片轮廓坐标无效", safe_bounds
+            if points.shape[0] < 3 or not np.all(np.isfinite(points)):
+                return False, "目标碎片轮廓坐标无效", safe_bounds
+            outside = any(
+                cv2.pointPolygonTest(
+                    safe_contour,
+                    (float(point[0]), float(point[1])),
+                    True,
+                ) < -tolerance
+                for point in points
+            )
+            if outside:
+                return (
+                    False,
+                    "P{} 的目标轮廓超出 TARGET 安全边界".format(
+                        item.get("piece_id", "?"),
+                    ),
+                    safe_bounds,
+                )
+            target_contours[item.get("piece_id")] = points.astype(
+                np.float32
+            ).reshape((-1, 1, 2))
+
+        for step in plan.get("steps", []):
+            try:
+                target_x = float(step["target_mm"][0])
+                target_y = float(step["target_mm"][1])
+            except (KeyError, TypeError, ValueError, IndexError):
+                return False, "目标抓取点坐标无效", safe_bounds
+            if not math.isfinite(target_x) or not math.isfinite(target_y):
+                return False, "目标抓取点坐标无效", safe_bounds
+            target_point = (target_x, target_y)
+            if cv2.pointPolygonTest(
+                safe_contour,
+                target_point,
+                True,
+            ) < -tolerance:
+                return (
+                    False,
+                    "第 {} 步目标抓取点超出 TARGET 安全边界".format(
+                        step.get("order", "?"),
+                    ),
+                    safe_bounds,
+                )
+            target_contour = target_contours.get(step.get("piece_id"))
+            if target_contour is None or cv2.pointPolygonTest(
+                target_contour,
+                target_point,
+                True,
+            ) < -tolerance:
+                return (
+                    False,
+                    "第 {} 步目标抓取点不在目标碎片轮廓内".format(
+                        step.get("order", "?"),
+                    ),
+                    safe_bounds,
+                )
+        return True, "", safe_bounds
+
     def plan(self, mode, detections, paper, regions):
         start = time.monotonic()
+        self.last_plan_error = ""
         if mode == "fixed":
             plan = self._fixed_plan(detections, regions)
         else:
@@ -1295,6 +1617,7 @@ class VisionPipeline:
                 use_texture=(mode == "texture"),
             )
         if plan is None:
+            self.last_plan_error = "未找到满足矩形约束的方案"
             return None
         plan["elapsed_ms"] = max(
             int(plan.get("elapsed_ms", 0)),
@@ -1302,6 +1625,19 @@ class VisionPipeline:
         )
         plan["mode"] = mode
         plan["steps"] = self._make_steps(plan, detections, paper)
+        valid, reason, safe_bounds = self._validate_target_layout(
+            plan,
+            paper,
+            regions,
+        )
+        if not valid:
+            self.last_plan_error = reason
+            self.last_plan = None
+            self.last_plan_mode = None
+            return None
+        plan["target_safe_bounds_mm"] = [
+            round(float(value), 2) for value in safe_bounds
+        ]
         self.last_plan = plan
         self.last_plan_mode = mode
         return plan
@@ -1441,7 +1777,48 @@ class VisionPipeline:
     def process(self, frame, mode, state, active_plan=None):
         started = time.monotonic()
         frame = self._prepare_frame(frame)
-        paper = self._detect_paper(frame)
+        manual = self.manual_paper_quad
+        if manual is not None and len(manual) == 4:
+            manual = np.asarray(manual, dtype=np.float32)
+            coverage = self._paper_color_coverage(frame, manual)
+            self.manual_paper_color_coverage = float(coverage)
+            minimum_coverage = float(
+                self.vision_config.get(
+                    "paper_lock_min_color_coverage",
+                    self.vision_config.get(
+                        "paper_lock_min_dark_coverage",
+                        0.62,
+                    ),
+                )
+            )
+            invalid_limit = max(
+                1,
+                int(
+                    self.vision_config.get(
+                        "paper_unlock_invalid_frames",
+                        5,
+                    )
+                ),
+            )
+            if coverage >= minimum_coverage:
+                self.manual_paper_valid = True
+                self.manual_paper_invalid_frames = 0
+                paper = self._paper_from_quad(manual)
+            else:
+                self.manual_paper_invalid_frames += 1
+                if (
+                    self.manual_paper_valid
+                    and self.manual_paper_invalid_frames < invalid_limit
+                ):
+                    paper = self._paper_from_quad(manual)
+                else:
+                    self.manual_paper_valid = False
+                    paper = None
+        else:
+            self.manual_paper_valid = False
+            self.manual_paper_invalid_frames = 0
+            self.manual_paper_color_coverage = None
+            paper = None
         regions = None
         detections = []
         mask = None
@@ -1516,6 +1893,33 @@ class VisionPipeline:
                 )
                 cv2.line(frame, begin, finish, color, thickness, cv2.LINE_AA)
 
+    @staticmethod
+    def _draw_dashed_line(
+        frame,
+        start,
+        end,
+        color,
+        thickness=1,
+        dash_length=7,
+        gap_length=5,
+    ):
+        start = (float(start[0]), float(start[1]))
+        end = (float(end[0]), float(end[1]))
+        length = max(math.hypot(end[0] - start[0], end[1] - start[1]), 1.0)
+        stride = max(int(dash_length + gap_length), 1)
+        for position in range(0, int(math.ceil(length)), stride):
+            begin_fraction = position / length
+            finish_fraction = min((position + dash_length) / length, 1.0)
+            begin = (
+                int(round(start[0] + (end[0] - start[0]) * begin_fraction)),
+                int(round(start[1] + (end[1] - start[1]) * begin_fraction)),
+            )
+            finish = (
+                int(round(start[0] + (end[0] - start[0]) * finish_fraction)),
+                int(round(start[1] + (end[1] - start[1]) * finish_fraction)),
+            )
+            cv2.line(frame, begin, finish, color, thickness, cv2.LINE_AA)
+
     def _draw_overlay(
         self,
         frame,
@@ -1529,10 +1933,18 @@ class VisionPipeline:
         output = frame.copy()
         height, width = output.shape[:2]
         if paper is None:
+            paper_color = (
+                "BLUE"
+                if str(
+                    self.vision_config.get("paper_color_mode", "black")
+                ).lower()
+                == "blue"
+                else "BLACK"
+            )
             cv2.rectangle(output, (18, 18), (width - 18, height - 18), (0, 178, 255), 2)
             cv2.putText(
                 output,
-                "WAITING FOR LANDSCAPE BLACK A4",
+                "WAITING FOR LANDSCAPE {} A4".format(paper_color),
                 (32, 54),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.70,
@@ -1557,6 +1969,13 @@ class VisionPipeline:
             )
             cv2.polylines(output, [source], True, (0, 178, 255), 2, cv2.LINE_AA)
             cv2.polylines(output, [goal], True, (85, 218, 137), 2, cv2.LINE_AA)
+            if regions.get("goal_safe_px"):
+                self._draw_dashed_polygon(
+                    output,
+                    regions["goal_safe_px"],
+                    (0, 64, 255),
+                    2,
+                )
             cv2.putText(
                 output,
                 "SOURCE",
@@ -1584,8 +2003,21 @@ class VisionPipeline:
             (255, 154, 87),
             (218, 120, 255),
         ]
+        planned_assignments = {}
+        if plan:
+            planned_assignments = {
+                int(item["piece_index"]): item
+                for item in plan.get("pieces", [])
+                if "piece_index" in item
+            }
         for index, detection in enumerate(detections):
-            color = palette[index % len(palette)]
+            assignment = planned_assignments.get(index)
+            piece_id = (
+                int(assignment["piece_id"])
+                if assignment is not None
+                else int(detection["id"])
+            )
+            color = palette[(piece_id - 1) % len(palette)]
             cv2.drawContours(output, [detection["approx"]], -1, color, 3, cv2.LINE_AA)
             for point in detection["points_px"]:
                 cv2.circle(
@@ -1609,7 +2041,18 @@ class VisionPipeline:
             )
             cv2.putText(
                 output,
-                "P{}  {}V".format(detection["id"], detection["vertices"]),
+                (
+                    "P{} / {:02d} / {}V".format(
+                        piece_id,
+                        int(assignment["order"]),
+                        detection["vertices"],
+                    )
+                    if assignment is not None
+                    else "D{}  {}V".format(
+                        detection["id"],
+                        detection["vertices"],
+                    )
+                ),
                 label_origin,
                 cv2.FONT_HERSHEY_SIMPLEX,
                 0.48,
@@ -1619,7 +2062,26 @@ class VisionPipeline:
             )
 
         if plan:
-            for step in plan.get("steps", []):
+            steps = list(plan.get("steps", []))
+            target_overlay = output.copy()
+            for step in steps:
+                color = palette[(step["piece_id"] - 1) % len(palette)]
+                target_contour = _points_contour(
+                    step["target_points_px"],
+                    dtype=np.int32,
+                )
+                cv2.fillPoly(target_overlay, [target_contour], color)
+            if steps:
+                output = cv2.addWeighted(
+                    target_overlay,
+                    0.18,
+                    output,
+                    0.82,
+                    0.0,
+                )
+
+            previous_target = None
+            for step in steps:
                 color = palette[(step["piece_id"] - 1) % len(palette)]
                 target_points = [
                     (float(point[0]), float(point[1]))
@@ -1628,6 +2090,23 @@ class VisionPipeline:
                 self._draw_dashed_polygon(output, target_points, color, 2)
                 source = (int(step["source_px"][0]), int(step["source_px"][1]))
                 target = (int(step["target_px"][0]), int(step["target_px"][1]))
+                if previous_target is not None:
+                    self._draw_dashed_line(
+                        output,
+                        previous_target,
+                        source,
+                        (151, 163, 158),
+                        1,
+                    )
+                cv2.arrowedLine(
+                    output,
+                    source,
+                    target,
+                    (9, 13, 14),
+                    5,
+                    cv2.LINE_AA,
+                    tipLength=0.08,
+                )
                 cv2.arrowedLine(
                     output,
                     source,
@@ -1637,16 +2116,70 @@ class VisionPipeline:
                     cv2.LINE_AA,
                     tipLength=0.08,
                 )
+                cv2.circle(output, source, 5, color, 2, cv2.LINE_AA)
+                cv2.drawMarker(
+                    output,
+                    target,
+                    color,
+                    cv2.MARKER_CROSS,
+                    12,
+                    2,
+                    cv2.LINE_AA,
+                )
+                midpoint = (
+                    int(round((source[0] + target[0]) * 0.5)),
+                    int(round((source[1] + target[1]) * 0.5)),
+                )
+                label = "{:02d} P{} R{:+.0f}".format(
+                    int(step["order"]),
+                    int(step["piece_id"]),
+                    float(step["rotation_degrees"]),
+                )
+                text_size, baseline = cv2.getTextSize(
+                    label,
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.38,
+                    1,
+                )
+                label_x = max(
+                    4,
+                    min(midpoint[0] - text_size[0] // 2, width - text_size[0] - 4),
+                )
+                label_y = max(16, min(midpoint[1] - 6, height - 40))
+                cv2.rectangle(
+                    output,
+                    (label_x - 3, label_y - text_size[1] - 3),
+                    (label_x + text_size[0] + 3, label_y + baseline + 2),
+                    (9, 13, 14),
+                    -1,
+                )
                 cv2.putText(
                     output,
-                    "{} / R{:+.0f}".format(
-                        step["order"],
-                        step["rotation_degrees"],
-                    ),
-                    (target[0] + 7, target[1] - 7),
+                    label,
+                    (label_x, label_y),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.38,
+                    color,
+                    1,
+                    cv2.LINE_AA,
+                )
+                previous_target = target
+
+            if plan.get("kind") == "preview" or plan.get("preview"):
+                score = float(plan.get("score", 0.0))
+                banner = "PLAN PREVIEW // NO SERIAL TX  |  {} STEPS  |  SCORE {:.3f}".format(
+                    len(steps),
+                    score,
+                )
+                cv2.rectangle(output, (7, 7), (width - 7, 33), (7, 12, 13), -1)
+                cv2.rectangle(output, (7, 7), (width - 7, 33), (78, 229, 196), 1)
+                cv2.putText(
+                    output,
+                    banner,
+                    (15, 25),
                     cv2.FONT_HERSHEY_SIMPLEX,
                     0.42,
-                    color,
+                    (78, 229, 196),
                     1,
                     cv2.LINE_AA,
                 )

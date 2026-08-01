@@ -1,148 +1,192 @@
-system:
-  name: "JETSON PUZZLE // E"
-  host: "127.0.0.1"
-  port: 8080
-  time_limit_seconds: 120
-  default_mode: "fixed"
-  data_dir: "/home/jetson/jetson_puzzle/data"
-  log_level: "INFO"
-
 camera:
-  backend: "v4l2"
-  device: "/dev/video0"
-  width: 1280
-  height: 720
-  fps: 30
-  fourcc: "MJPG"
-  rotate_degrees: 0
+  backend: v4l2
+  device: /dev/video0
   flip_horizontal: true
+  fourcc: MJPG
+  fps: 30
+  height: 720
+  jpeg_quality: 76
+  preview_fps: 12
+  preview_height: 540
+  preview_width: 960
   reconnect_seconds: 2.0
+  rotate_degrees: 0
   stale_frame_seconds: 1.5
   warmup_frames: 12
-  preview_width: 960
-  preview_height: 540
-  preview_fps: 12
-  jpeg_quality: 76
-
-paper:
-  short_mm: 210.0
-  long_mm: 297.0
-  orientation: "landscape"
-  source_region: "left"
-  split_fraction: 0.50
-  inner_margin_fraction: 0.025
-  source_outer_margin_mm: 2.0
-  source_split_margin_mm: 1.5
-  goal_split_margin_mm: 1.5
-  goal_margin_mm: 12.0
-
-vision:
-  detect_width: 560
-  paper_black_max: 105
-  paper_min_area_ratio: 0.30
-  paper_max_area_ratio: 0.80
-  paper_target_area_ratio: 0.50
-  paper_aspect_tolerance: 0.18
-  paper_min_rectangularity: 0.82
-  paper_orientation_min_axis_ratio: 1.12
-  paper_min_dark_coverage: 0.70
-  paper_center_max_offset_ratio: 0.32
-  paper_open_kernel: 3
-  paper_close_kernel: 5
-  paper_close_iterations: 1
-  paper_lock_enabled: true
-  paper_lock_stable_frames: 5
-  paper_lock_corner_tolerance_px: 4.0
-  paper_lock_min_dark_coverage: 0.62
-  paper_unlock_invalid_frames: 5
-  paper_validation_margin_px: 9
-  piece_white_min: 155
-  piece_paper_inner_margin_px: 2
-  piece_open_kernel: 3
-  piece_open_iterations: 1
-  piece_close_kernel: 0
-  piece_close_iterations: 0
-  piece_min_area_ratio: 0.0025
-  piece_max_area_ratio: 0.20
-  piece_max_area_ratio_fixed: 0.08
-  polygon_epsilon_ratio: 0.018
-  min_vertices: 3
-  max_vertices: 8
-  stable_frames: 10
-  stable_center_mm: 1.0
-  stable_area_ratio: 0.065
-  stable_pick_mm: 3.0
-  stable_angle_degrees: 2.0
-  exposure_settle_seconds: 0.50
-  detection_interval_frames: 2
-  background_path: "/home/jetson/jetson_puzzle/data/calibration/background.jpg"
-
+  width: 1280
 fixed_task:
+  area_ratio_tolerance: 0.35
   expected_pieces: 4
-  target_width_mm: 100.0
+  rigid_error_max: 0.45
+  shape_score_max: 1.25
   target_height_mm: 60.0
   target_rotation_degrees: 90.0
-  shape_score_max: 1.25
-  area_ratio_tolerance: 0.35
-  rigid_error_max: 0.45
+  target_width_mm: 100.0
   templates:
-    - id: 1
-      order: 4
-      vertices: [[0.0, 0.0], [20.0, 0.0], [36.0, 12.0], [0.0, 20.0]]
-    - id: 2
-      order: 3
-      vertices: [[0.0, 20.0], [36.0, 12.0], [76.0, 42.0], [0.0, 30.0]]
-    - id: 3
-      order: 2
-      vertices: [[0.0, 30.0], [76.0, 42.0], [100.0, 60.0], [0.0, 60.0]]
-    - id: 4
-      order: 1
-      vertices: [[20.0, 0.0], [100.0, 0.0], [100.0, 60.0]]
-
+  - id: 1
+    order: 4
+    vertices:
+    - - 0.0
+      - 0.0
+    - - 20.0
+      - 0.0
+    - - 36.0
+      - 12.0
+    - - 0.0
+      - 20.0
+  - id: 2
+    order: 3
+    vertices:
+    - - 0.0
+      - 20.0
+    - - 36.0
+      - 12.0
+    - - 76.0
+      - 42.0
+    - - 0.0
+      - 30.0
+  - id: 3
+    order: 2
+    vertices:
+    - - 0.0
+      - 30.0
+    - - 76.0
+      - 42.0
+    - - 100.0
+      - 60.0
+    - - 0.0
+      - 60.0
+  - id: 4
+    order: 1
+    vertices:
+    - - 20.0
+      - 0.0
+    - - 100.0
+      - 0.0
+    - - 100.0
+      - 60.0
 geometry_task:
-  min_pieces: 1
+  branch_limit: 56
+  edge_length_tolerance: 0.2
+  max_fill_gap: 0.08
+  max_nodes: 24000
   max_pieces: 4
-  target_rotation_degrees: 90.0
-  target_long_min_mm: 90.0
-  target_long_max_mm: 120.0
-  target_short_min_mm: 50.0
-  target_short_max_mm: 90.0
-  size_tolerance_mm: 5.0
-  edge_length_tolerance: 0.20
-  partial_edge_ratio_max: 6.00
+  max_score: 0.7
+  max_solutions: 16
+  min_pieces: 1
+  overlap_shrink: 0.985
+  partial_edge_ratio_max: 6.0
   perfect_fill_gap: 0.07
   perfect_score: 0.45
-  overlap_shrink: 0.985
-  branch_limit: 56
-  max_nodes: 24000
-  timeout_seconds: 3.00
-  max_solutions: 16
-  max_score: 0.70
-  max_fill_gap: 0.08
-  texture_weight: 0.40
-
+  size_tolerance_mm: 5.0
+  target_long_max_mm: 120.0
+  target_long_min_mm: 90.0
+  target_rotation_degrees: 90.0
+  target_short_max_mm: 90.0
+  target_short_min_mm: 50.0
+  texture_weight: 0.4
+  timeout_seconds: 3.0
+motion:
+  ack_timeout_seconds: 1.2
+  command_timeout_seconds: 30.0
+  allow_unverified_serial_completion: false
+  baudrate: 115200
+  calibration_valid: true
+  home_x: 23.5
+  home_y: 24.8
+  heartbeat_timeout_seconds: 30.0
+  keepalive_ack_timeout_seconds: 1.2
+  keepalive_interval_seconds: 0.4
+  mode: serial
+  paper_long_mm: 297.0
+  protocol_version: 3
+  required_controller_capability: ACTUATION
+  require_calibration_for_serial: true
+  retry_count: 2
+  stop_confirmation_timeout_seconds: 3.0
+  serial_device: /dev/ttyUSB0
+  serial_fallback_device: null
+  simulation_step_seconds: 0.85
+  x_max: 179.0
+  y_max: 297.0
+paper:
+  goal_margin_mm: 12.0
+  goal_split_margin_mm: 1.5
+  inner_margin_fraction: 0.025
+  long_mm: 297.0
+  orientation: landscape
+  short_mm: 210.0
+  source_outer_margin_mm: 2.0
+  source_region: left
+  source_split_margin_mm: 1.5
+  split_fraction: 0.5
+system:
+  data_dir: /home/jetson/jetson_puzzle/data
+  default_mode: fixed
+  host: 127.0.0.1
+  log_level: INFO
+  name: JETSON PUZZLE // E
+  port: 8080
+  time_limit_seconds: 120
 verification:
-  fusion_frames: 10
-  step_enabled: true
-  step_frames: 5
+  correction_mode: safe_stop
   final_frames: 7
   frame_timeout_seconds: 3.0
+  fusion_frames: 10
   mask_tolerance_px: 4
-  roi_margin_px: 12
-  min_coverage: 0.88
-  min_precision: 0.80
   max_centroid_error_mm: 4.0
-  correction_mode: "safe_stop"
-
-motion:
-  mode: "simulation"
-  serial_device: "/dev/ttyTHS1"
-  serial_fallback_device: null
-  baudrate: 115200
-  ack_timeout_seconds: 1.2
-  retry_count: 2
-  simulation_step_seconds: 0.85
-  require_calibration_for_serial: true
-  calibration_valid: false
-  allow_unverified_serial_completion: false
-  protocol_version: 2
+  min_coverage: 0.88
+  min_precision: 0.8
+  roi_margin_px: 12
+  step_enabled: true
+  step_frames: 5
+vision:
+  background_path: /home/jetson/jetson_puzzle/data/calibration/background.jpg
+  detect_width: 560
+  detection_interval_frames: 2
+  exposure_settle_seconds: 0.5
+  max_vertices: 8
+  min_vertices: 3
+  paper_aspect_tolerance: 0.18
+  paper_blue_h_max: 115
+  paper_blue_h_min: 80
+  paper_blue_s_min: 50
+  paper_blue_v_min: 60
+  paper_black_max: 105
+  paper_center_max_offset_ratio: 0.32
+  paper_close_iterations: 1
+  paper_close_kernel: 5
+  paper_color_mode: black
+  paper_lock_corner_tolerance_px: 4.0
+  paper_lock_enabled: true
+  paper_lock_min_color_coverage: 0.62
+  paper_lock_min_dark_coverage: 0.62
+  paper_lock_stable_frames: 5
+  paper_max_area_ratio: 0.8
+  paper_min_area_ratio: 0.3
+  paper_min_color_coverage: 0.7
+  paper_min_dark_coverage: 0.7
+  paper_min_rectangularity: 0.82
+  paper_open_kernel: 3
+  paper_orientation_min_axis_ratio: 1.12
+  paper_target_area_ratio: 0.5
+  paper_unlock_invalid_frames: 5
+  paper_validation_margin_px: 9
+  piece_boundary_reject_width_px: 2
+  piece_close_iterations: 1
+  piece_close_kernel: 3
+  piece_max_area_ratio: 0.2
+  piece_max_area_ratio_fixed: 0.08
+  piece_min_area_ratio: 0.0025
+  piece_open_iterations: 1
+  piece_open_kernel: 3
+  piece_paper_inner_margin_px: 2
+  piece_reject_boundary_components: true
+  piece_segmentation_mode: non_paper_color
+  piece_white_min: 155
+  polygon_epsilon_ratio: 0.018
+  stable_angle_degrees: 2.0
+  stable_area_ratio: 0.065
+  stable_center_mm: 1.0
+  stable_frames: 10
+  stable_pick_mm: 3.0

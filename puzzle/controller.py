@@ -3,9 +3,11 @@
 import collections
 import datetime
 import json
+import math
 import os
 import platform
 import shutil
+import tempfile
 import threading
 import time
 import traceback
@@ -77,6 +79,7 @@ class PuzzleController:
     def __init__(self, config):
         self.config = config
         self.lock = threading.RLock()
+        self.vision_lock = threading.RLock()
         self.stop_event = threading.Event()
         self.run_abort_event = threading.Event()
         self.camera = CameraWorker(config["camera"])
@@ -100,7 +103,30 @@ class PuzzleController:
         self.plan_error = ""
         self.plan_attempts = 0
         self.last_plan_attempt = 0.0
+        self.preview_generation = 0
+        self.preview_plan = None
+        self.preview_status = "collecting"
+        self.preview_error = ""
+        self.preview_mode = self.mode
+        self.preview_id = None
+        self.preview_started_at = 0.0
+        self.preview_generated_at = 0.0
+        self.preview_source_frame_id = None
+        self.preview_invalid_frames = 0
+        self.preview_thread = None
         self.capture_burst_count = 0
+        self.preview_required_samples = max(
+            3,
+            int(
+                config.get("verification", {}).get(
+                    "fusion_frames",
+                    10,
+                )
+            ),
+        )
+        self.preview_samples = collections.deque(
+            maxlen=self.preview_required_samples,
+        )
         self.stable_samples = collections.deque(
             maxlen=max(
                 3,
@@ -143,6 +169,7 @@ class PuzzleController:
         self.stop_event.clear()
         self.camera.start()
         self.motion.start()
+        self._load_manual_calibration()
         self.thread = threading.Thread(
             target=self._loop,
             name="puzzle-orchestrator",
@@ -160,6 +187,8 @@ class PuzzleController:
     def close(self):
         self.stop_event.set()
         self.run_abort_event.set()
+        with self.lock:
+            self.preview_generation += 1
         self.motion.close()
         self.camera.close()
         if self.watchdog_thread and self.watchdog_thread.is_alive():
@@ -246,10 +275,15 @@ class PuzzleController:
                 "ERROR",
             ):
                 return False, "任务运行中不能切换模式"
+            if self.preview_status == "planning":
+                return False, "规划预览生成中，请稍候"
             self.mode = mode
             self.plan = None
             self.planning_snapshot = None
             self.plan_error = ""
+            self._clear_plan_preview_locked(clear_samples=True)
+            self.preview_mode = mode
+            self.preview_status = "collecting"
             self.vision.last_plan = None
             self.vision.last_plan_mode = None
             self.vision.reset_stability()
@@ -261,6 +295,298 @@ class PuzzleController:
             self.add_event("info", "切换任务模式", {"mode": mode})
             return True, self.result_message
 
+    def _clear_plan_preview_locked(self, clear_samples=False):
+        self.preview_generation += 1
+        self.preview_plan = None
+        self.preview_error = ""
+        self.preview_id = None
+        self.preview_started_at = 0.0
+        self.preview_generated_at = 0.0
+        self.preview_source_frame_id = None
+        self.preview_invalid_frames = 0
+        if clear_samples:
+            self.preview_samples.clear()
+        self.preview_status = (
+            "ready_to_plan"
+            if len(self.preview_samples) >= self.preview_required_samples
+            else "collecting"
+        )
+
+    @staticmethod
+    def _preview_count_valid(mode, detections):
+        if mode == "fixed":
+            return len(detections) == 4
+        return 1 <= len(detections) <= 4
+
+    @staticmethod
+    def _preview_detections_consistent(reference, current):
+        if len(reference) != len(current) or not current:
+            return False
+        used = set()
+        for detection in current:
+            best = None
+            for index, old in enumerate(reference):
+                if index in used:
+                    continue
+                distance = math.hypot(
+                    detection["center_mm"][0] - old["center_mm"][0],
+                    detection["center_mm"][1] - old["center_mm"][1],
+                )
+                if best is None or distance < best[0]:
+                    best = (distance, index, old)
+            if best is None:
+                return False
+            distance, index, old = best
+            used.add(index)
+            area_change = abs(
+                float(detection["area_mm2"]) - float(old["area_mm2"])
+            ) / max(float(old["area_mm2"]), 1.0)
+            if distance > 3.0 or area_change > 0.12:
+                return False
+        return True
+
+    def _record_preview_sample(self, result, frame_id, mode, state):
+        if state not in ("WAIT_START", "DONE", "SAFE_STOP", "ERROR"):
+            return
+        detections = result.get("detections", [])
+        valid = bool(
+            result.get("paper") is not None
+            and result.get("regions") is not None
+            and self._preview_count_valid(mode, detections)
+        )
+        with self.lock:
+            if self.mode != mode or self.state != state:
+                return
+            if not valid:
+                self.preview_samples.clear()
+                if self.preview_plan is None and self.preview_status in (
+                    "collecting",
+                    "ready_to_plan",
+                ):
+                    self.preview_status = "collecting"
+                return
+            if self.preview_samples and not self._preview_detections_consistent(
+                self.preview_samples[0]["detections"],
+                detections,
+            ):
+                self.preview_samples.clear()
+            self.preview_samples.append(
+                {
+                    "frame": result["frame"].copy(),
+                    "paper": result["paper"],
+                    "regions": result["regions"],
+                    "detections": result["detections"],
+                    "frame_id": int(frame_id),
+                }
+            )
+            if self.preview_plan is None and self.preview_status in (
+                "collecting",
+                "ready_to_plan",
+            ):
+                self.preview_status = (
+                    "ready_to_plan"
+                    if len(self.preview_samples) >= self.preview_required_samples
+                    else "collecting"
+                )
+
+    @staticmethod
+    def _preview_matches_scene(plan, detections, maximum_drift_mm=6.0):
+        pieces = plan.get("pieces", []) if plan else []
+        if not pieces or len(pieces) != len(detections):
+            return False
+        reference = [
+            {
+                "center_mm": item["source_center_mm"],
+                "area_mm2": 1.0,
+            }
+            for item in pieces
+        ]
+        used = set()
+        for detection in detections:
+            distances = [
+                (
+                    math.hypot(
+                        detection["center_mm"][0] - item["center_mm"][0],
+                        detection["center_mm"][1] - item["center_mm"][1],
+                    ),
+                    index,
+                )
+                for index, item in enumerate(reference)
+                if index not in used
+            ]
+            if not distances:
+                return False
+            distance, index = min(distances)
+            used.add(index)
+            if distance > maximum_drift_mm:
+                return False
+        return True
+
+    def request_plan_preview(self, mode=None):
+        with self.lock:
+            if mode and mode != self.mode:
+                return False, "请先切换到所选任务", None
+            if self.state not in ("WAIT_START", "DONE", "SAFE_STOP", "ERROR"):
+                return False, "任务运行中不能生成规划预览", None
+            if self.execution_thread and self.execution_thread.is_alive():
+                return False, "上一轮执行线程尚未结束", None
+            if self.preview_status == "planning":
+                return False, "规划预览正在生成", self.preview_id
+            if not self.camera.health()["connected"]:
+                return False, "摄像头尚未就绪", None
+            if self.vision.manual_paper_quad is None:
+                return False, "请先手动标定 A4 纸框", None
+            if not self.vision.manual_paper_valid:
+                return False, "手动纸框当前无效", None
+            if len(self.preview_samples) < self.preview_required_samples:
+                return (
+                    False,
+                    "正在采集预览帧 {}/{}".format(
+                        len(self.preview_samples),
+                        self.preview_required_samples,
+                    ),
+                    None,
+                )
+
+            self.preview_generation += 1
+            generation = self.preview_generation
+            preview_id = "preview-{:06d}".format(generation)
+            samples = list(self.preview_samples)[-self.preview_required_samples :]
+            source_frame_id = int(samples[-1]["frame_id"])
+            preview_mode = self.mode
+            self.preview_plan = None
+            self.preview_status = "planning"
+            self.preview_error = ""
+            self.preview_mode = preview_mode
+            self.preview_id = preview_id
+            self.preview_started_at = time.monotonic()
+            self.preview_generated_at = 0.0
+            self.preview_source_frame_id = source_frame_id
+            self.preview_invalid_frames = 0
+            self.preview_thread = threading.Thread(
+                target=self._build_plan_preview,
+                args=(
+                    generation,
+                    preview_id,
+                    preview_mode,
+                    samples,
+                    source_frame_id,
+                ),
+                name="puzzle-plan-preview",
+                daemon=True,
+            )
+            self.preview_thread.start()
+            self.result_message = "正在生成规划预览（不发送下位机）"
+            self.add_event(
+                "info",
+                "开始生成规划预览（NO TX）",
+                {"preview_id": preview_id, "mode": preview_mode},
+            )
+            return True, "规划预览已开始，不会发送下位机", preview_id
+
+    def _build_plan_preview(
+        self,
+        generation,
+        preview_id,
+        mode,
+        samples,
+        source_frame_id,
+    ):
+        plan = None
+        error_message = ""
+        try:
+            with self.vision_lock:
+                previous_plan = self.vision.last_plan
+                previous_mode = self.vision.last_plan_mode
+                previous_error = self.vision.last_plan_error
+                try:
+                    fused = self.vision.fuse_stable_results(
+                        samples,
+                        mode,
+                        state="PLAN PREVIEW",
+                    )
+                    if fused is None:
+                        error_message = "多帧融合失败，请保持碎片静止"
+                    else:
+                        plan = self.vision.plan(
+                            mode,
+                            fused["detections"],
+                            fused["paper"],
+                            fused["regions"],
+                        )
+                        if plan is None:
+                            error_message = (
+                                self.vision.last_plan_error
+                                or "未找到满足约束的规划预览"
+                            )
+                finally:
+                    self.vision.last_plan = previous_plan
+                    self.vision.last_plan_mode = previous_mode
+                    self.vision.last_plan_error = previous_error
+        except Exception as error:
+            error_message = "规划预览异常：{}".format(error)
+
+        with self.lock:
+            if generation != self.preview_generation:
+                return
+            if self.mode != mode or self.state not in (
+                "WAIT_START",
+                "DONE",
+                "SAFE_STOP",
+                "ERROR",
+            ):
+                return
+            if plan is None:
+                self.preview_plan = None
+                self.preview_status = "error"
+                self.preview_error = error_message or "规划预览失败"
+                self.result_message = self.preview_error
+                self.add_event(
+                    "warning",
+                    "规划预览失败（未发送）",
+                    {"preview_id": preview_id, "error": self.preview_error},
+                )
+                return
+
+            plan["fusion_frames"] = len(samples)
+            plan["kind"] = "preview"
+            plan["preview"] = True
+            plan["source_frame_id"] = int(source_frame_id)
+            self.preview_plan = plan
+            self.preview_status = "ready"
+            self.preview_error = ""
+            self.preview_generated_at = time.monotonic()
+            elapsed_ms = int(
+                round((self.preview_generated_at - self.preview_started_at) * 1000.0)
+            )
+            self.result_message = "规划预览完成：{} 步（未发送下位机）".format(
+                len(plan.get("steps", []))
+            )
+            self.add_event(
+                "success",
+                "规划预览完成（NO TX）",
+                {
+                    "preview_id": preview_id,
+                    "pieces": len(plan.get("steps", [])),
+                    "score": round(float(plan.get("score", 0.0)), 3),
+                    "elapsed_ms": elapsed_ms,
+                },
+            )
+
+    def clear_plan_preview(self):
+        with self.lock:
+            if self.state not in ("WAIT_START", "DONE", "SAFE_STOP", "ERROR"):
+                return False, "任务运行中不能清除规划预览"
+            had_preview = bool(
+                self.preview_plan is not None
+                or self.preview_status in ("planning", "ready", "error", "stale")
+            )
+            self._clear_plan_preview_locked(clear_samples=False)
+            if had_preview:
+                self.result_message = "规划预览已清除（未发送下位机）"
+                self.add_event("info", "规划预览已清除（NO TX）")
+            return True, "规划预览已清除，不会发送下位机"
+
     def start_run(self, mode=None, idempotency_key=None):
         with self.lock:
             if idempotency_key and idempotency_key == self.last_idempotency_key:
@@ -269,6 +595,8 @@ class PuzzleController:
                 return False, "安全停止指令刚刚生效，请稍候再开始", self.run_id
             if self.execution_thread and self.execution_thread.is_alive():
                 return False, "上一轮停止动作尚未完成，请稍候", self.run_id
+            if self.preview_status == "planning":
+                return False, "规划预览生成中，请稍候", self.run_id
             if self.state not in (
                 "WAIT_START",
                 "DONE",
@@ -281,7 +609,31 @@ class PuzzleController:
             camera_health = self.camera.health()
             if not camera_health["connected"]:
                 return False, "摄像头尚未就绪", None
+            if self.vision.manual_paper_quad is None:
+                return False, "请先手动标定 A4 纸框", None
+            if not self.vision.manual_paper_valid:
+                return False, "手动纸框当前无效，请重新放好黑色 A4 或重新标定", None
 
+            motion_status = self.motion.status()
+            motion_mode = str(
+                self.config["motion"].get("mode", "simulation")
+            ).lower()
+            motion_ready = bool(
+                motion_status.get(
+                    "ready",
+                    motion_status.get("connected", False),
+                )
+            )
+            if motion_mode == "serial" and not motion_ready:
+                return (
+                    False,
+                    "STM32 尚未 READY：{}".format(
+                        motion_status.get("stm32", "OFFLINE")
+                    ),
+                    None,
+                )
+
+            self._clear_plan_preview_locked(clear_samples=True)
             now = datetime.datetime.now()
             self.run_id = now.strftime("%Y%m%d-%H%M%S-%f")
             self.run_started_at = time.monotonic()
@@ -343,6 +695,7 @@ class PuzzleController:
             if self.execution_thread and self.execution_thread.is_alive():
                 return False, "停止动作尚未完成，请稍候复位"
             self.run_abort_event.clear()
+            self._clear_plan_preview_locked(clear_samples=True)
             self.motion.prepare()
             self.run_started_at = None
             self.run_finished_at = None
@@ -371,6 +724,11 @@ class PuzzleController:
         frame, _, _ = self.camera.get_latest(copy=True)
         ok, message = self.vision.capture_background(frame)
         if ok:
+            with self.lock:
+                self.plan = None
+                self._clear_plan_preview_locked(clear_samples=True)
+                self.vision.last_plan = None
+                self.vision.last_plan_mode = None
             self.add_event("info", "已保存空工作区背景", {"path": message})
             return True, "背景图已保存"
         self.add_event("error", "背景保存失败", {"error": message})
@@ -435,10 +793,39 @@ class PuzzleController:
                 with self.lock:
                     mode = self.mode
                     state = self.state
-                    plan = self.plan
-                result = self.vision.process(frame, mode, state, plan)
+                    plan = self.plan or self.preview_plan
+                    overlay_state = (
+                        "PLAN PREVIEW // NO TX"
+                        if self.plan is None and self.preview_plan is not None
+                        else state
+                    )
+                with self.vision_lock:
+                    result = self.vision.process(
+                        frame,
+                        mode,
+                        overlay_state,
+                        plan,
+                    )
                 with self.lock:
                     self.latest_result = result
+                    if self.preview_plan is not None and self.plan is None:
+                        if self._preview_matches_scene(
+                            self.preview_plan,
+                            result.get("detections", []),
+                        ):
+                            self.preview_invalid_frames = 0
+                        else:
+                            self.preview_invalid_frames += 1
+                            if self.preview_invalid_frames >= 3:
+                                self._clear_plan_preview_locked(clear_samples=True)
+                                self.preview_status = "stale"
+                                self.preview_error = "检测到碎片位置变化，请重新规划预览"
+                                self.result_message = self.preview_error
+                                self.add_event(
+                                    "warning",
+                                    "场景变化，规划预览已撤销（NO TX）",
+                                )
+                self._record_preview_sample(result, frame_id, mode, state)
                 self._advance_state_machine(result)
 
                 now = time.monotonic()
@@ -564,7 +951,10 @@ class PuzzleController:
                 if self.state != "PLAN":
                     return
                 if plan is None:
-                    self.plan_error = "未找到满足矩形约束的方案"
+                    self.plan_error = (
+                        getattr(self.vision, "last_plan_error", "")
+                        or "未找到满足矩形约束的方案"
+                    )
                     self.result_message = self.plan_error
                     self.add_event(
                         "warning",
@@ -933,6 +1323,194 @@ class PuzzleController:
         )
         return encoded.tobytes() if ok else None
 
+    def calibration_snapshot(self):
+        frame, _, _ = self.camera.get_latest(copy=True)
+        if frame is None:
+            return None
+        with self.vision_lock:
+            frame = self.vision._prepare_frame(frame)
+        ok, encoded = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        return encoded.tobytes() if ok else None
+
+    def _paper_calibration_path(self):
+        return os.path.join(
+            self.config["system"]["data_dir"],
+            "calibration",
+            "paper_quad.npy",
+        )
+
+    def _calibration_allowed(self):
+        execution_idle = not (
+            self.execution_thread and self.execution_thread.is_alive()
+        )
+        return (
+            self.state in ("WAIT_START", "DONE", "SAFE_STOP", "ERROR")
+            and execution_idle
+            and self.preview_status != "planning"
+        )
+
+    @staticmethod
+    def _atomic_save_quad(path, quad):
+        directory = os.path.dirname(path)
+        os.makedirs(directory, exist_ok=True)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=directory,
+                prefix=".paper_quad-",
+                suffix=".npy",
+                delete=False,
+            ) as handle:
+                temporary = handle.name
+                np.save(handle, quad, allow_pickle=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o644)
+            os.replace(temporary, path)
+            temporary = None
+        finally:
+            if temporary and os.path.exists(temporary):
+                try:
+                    os.remove(temporary)
+                except OSError:
+                    pass
+
+    def set_paper_corners(self, corners_px):
+        with self.lock:
+            if not self._calibration_allowed():
+                return False, "任务运行或停止动作未完成时不能修改纸框标定"
+            frame, _, _ = self.camera.get_latest(copy=True)
+            if frame is None:
+                return False, "摄像头画面不可用"
+            try:
+                raw_quad = np.asarray(corners_px, dtype=np.float32)
+            except (TypeError, ValueError):
+                return False, "纸框角点格式无效"
+            if raw_quad.shape != (4, 2) or not np.all(np.isfinite(raw_quad)):
+                return False, "需要恰好 4 个有限坐标角点"
+
+            with self.vision_lock:
+                prepared = self.vision._prepare_frame(frame)
+                height, width = prepared.shape[:2]
+                quad, message, _ = self.vision.normalize_manual_paper_quad(
+                    raw_quad,
+                    width,
+                    height,
+                )
+                if quad is None:
+                    return False, message
+                valid, message, metrics = self.vision.validate_manual_paper_quad(
+                    prepared,
+                    quad,
+                )
+                if not valid:
+                    return False, message
+                path = self._paper_calibration_path()
+                try:
+                    self._atomic_save_quad(path, quad)
+                except OSError as error:
+                    self.add_event(
+                        "error",
+                        "纸框标定保存失败",
+                        {"error": str(error)},
+                    )
+                    return False, "纸框标定保存失败：{}".format(error)
+
+                self.vision.manual_paper_quad = quad.copy()
+                self.vision.manual_paper_valid = True
+                self.vision.manual_paper_invalid_frames = 0
+                self.vision.manual_paper_color_coverage = float(
+                    metrics["color_coverage"]
+                )
+                self.vision.paper_locked_quad = None
+                self.vision.paper_invalid_frames = 0
+                self.vision.paper_quad_samples.clear()
+                self.vision.reset_stability()
+                self.stable_samples.clear()
+                self.plan = None
+                self._clear_plan_preview_locked(clear_samples=True)
+                self.vision.last_plan = None
+                self.vision.last_plan_mode = None
+            self.add_event(
+                "info",
+                "手动纸框标定已保存",
+                {"path": path},
+            )
+            self.result_message = "纸框标定已保存"
+            return True, "纸框标定已保存"
+
+    def clear_paper_corners(self):
+        with self.lock:
+            if not self._calibration_allowed():
+                return False, "任务运行或停止动作未完成时不能清除纸框标定"
+            path = self._paper_calibration_path()
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                self.add_event(
+                    "error",
+                    "纸框标定清除失败",
+                    {"error": str(error)},
+                )
+                return False, "纸框标定清除失败：{}".format(error)
+
+            with self.vision_lock:
+                self.vision.manual_paper_quad = None
+                self.vision.manual_paper_valid = False
+                self.vision.manual_paper_invalid_frames = 0
+                self.vision.manual_paper_color_coverage = None
+                self.vision.paper_locked_quad = None
+                self.vision.paper_invalid_frames = 0
+                self.vision.paper_quad_samples.clear()
+                self.vision.reset_stability()
+                self.stable_samples.clear()
+                self.plan = None
+                self._clear_plan_preview_locked(clear_samples=True)
+                self.vision.last_plan = None
+                self.vision.last_plan_mode = None
+            self.add_event("info", "已清除手动纸框标定")
+            self.result_message = "纸框标定已清除，请重新手动标定"
+            return True, "纸框标定已清除，请重新手动标定"
+
+    def _load_manual_calibration(self):
+        path = self._paper_calibration_path()
+        if not os.path.isfile(path):
+            return
+        try:
+            quad = np.load(path, allow_pickle=False)
+            frame, _, _ = self.camera.get_latest(copy=True)
+            if frame is not None:
+                prepared = self.vision._prepare_frame(frame)
+                height, width = prepared.shape[:2]
+            else:
+                camera_width = int(self.config["camera"].get("width", 1280))
+                camera_height = int(self.config["camera"].get("height", 720))
+                if int(self.config["camera"].get("rotate_degrees", 0)) % 180:
+                    camera_width, camera_height = camera_height, camera_width
+                width = int(self.config["vision"].get("detect_width", 560))
+                height = max(int(round(camera_height * width / camera_width)), 1)
+            quad, message, _ = self.vision.normalize_manual_paper_quad(
+                quad,
+                width,
+                height,
+            )
+            if quad is None:
+                raise ValueError(message)
+            self.vision.manual_paper_quad = quad.copy()
+            self.vision.manual_paper_valid = False
+            self.vision.manual_paper_invalid_frames = 0
+            self.vision.manual_paper_color_coverage = None
+            self.add_event("info", "已加载手动纸框标定", {"path": path})
+        except (OSError, TypeError, ValueError) as error:
+            self.add_event(
+                "warning",
+                "手动纸框标定文件无效，未加载",
+                {"path": path, "error": str(error)},
+            )
+
     def _read_system_metrics(self):
         now = time.monotonic()
         if now - self.last_metrics_read < 2.0:
@@ -972,11 +1550,16 @@ class PuzzleController:
         end = self.run_finished_at or time.monotonic()
         return max(0.0, end - self.run_started_at)
 
-    def _public_plan(self):
-        plan = self.plan
+    def _public_plan(self, plan=None, kind=None):
+        if plan is None:
+            plan = self.plan
         if not plan:
             return None
+        if kind is None:
+            kind = "preview" if plan is self.preview_plan else "run"
         return {
+            "kind": kind,
+            "preview": kind == "preview",
             "mode": plan.get("mode"),
             "score": round(float(plan.get("score", 0.0)), 3),
             "geometry_score": round(
@@ -1000,6 +1583,7 @@ class PuzzleController:
 
     def capabilities(self):
         motion_mode = self.config["motion"].get("mode", "simulation")
+        motion_status = self.motion.status()
         return {
             "python": platform.python_version(),
             "opencv": cv2.__version__,
@@ -1010,7 +1594,10 @@ class PuzzleController:
             "serial_motion_ready": bool(
                 motion_mode == "serial"
                 and self.config["motion"].get("calibration_valid")
-                and self.motion.status()["connected"]
+                and motion_status.get(
+                    "ready",
+                    motion_status.get("connected", False),
+                )
             ),
             "modes": list(MODE_METADATA.values()),
         }
@@ -1027,14 +1614,42 @@ class PuzzleController:
                 if self.latest_result
                 else []
             )
+            manual_quad = getattr(self.vision, "manual_paper_quad", None)
+            manual_configured = manual_quad is not None
+            manual_valid = bool(
+                manual_configured and self.vision.manual_paper_valid
+            )
             vision_status = {
                 "frame_id": int(self.last_processed_frame_id),
                 "paper_detected": bool(
                     self.latest_result and self.latest_result.get("paper")
                 ),
                 "paper_locked": bool(
-                    getattr(self.vision, "paper_locked_quad", None)
-                    is not None
+                    manual_valid
+                ),
+                "paper_source": (
+                    "manual" if manual_configured else "none"
+                ),
+                "manual_paper_configured": manual_configured,
+                "manual_paper_valid": manual_valid,
+                "manual_paper_invalid_frames": int(
+                    getattr(self.vision, "manual_paper_invalid_frames", 0)
+                ),
+                "manual_paper_color_coverage": (
+                    round(
+                        float(self.vision.manual_paper_color_coverage),
+                        3,
+                    )
+                    if self.vision.manual_paper_color_coverage is not None
+                    else None
+                ),
+                "manual_paper_quad_px": (
+                    [
+                        [round(float(point[0]), 2), round(float(point[1]), 2)]
+                        for point in manual_quad
+                    ]
+                    if manual_configured
+                    else None
                 ),
                 "paper_quad_px": (
                     [
@@ -1069,6 +1684,14 @@ class PuzzleController:
                 ),
                 "background_ready": bool(self.vision.background is not None),
             }
+            display_plan = self.plan or self.preview_plan
+            plan_source = (
+                "run"
+                if self.plan is not None
+                else "preview"
+                if self.preview_plan is not None
+                else None
+            )
             steps_total = len(self.plan.get("steps", [])) if self.plan else 0
             progress = 0.0
             if steps_total:
@@ -1084,6 +1707,38 @@ class PuzzleController:
             start_not_inhibited = time.monotonic() >= self.start_inhibit_until
             camera_status = self.camera.health()
             motion_status = self.motion.status()
+            can_calibrate = bool(
+                camera_status["connected"]
+                and self.state in ("WAIT_START", "DONE", "SAFE_STOP", "ERROR")
+                and execution_idle
+                and self.preview_status != "planning"
+            )
+            paper_calibration_ready = bool(
+                manual_configured and manual_valid
+            )
+            execution_idle = not (
+                self.execution_thread and self.execution_thread.is_alive()
+            )
+            preview_idle_state = self.state in (
+                "WAIT_START",
+                "DONE",
+                "SAFE_STOP",
+                "ERROR",
+            )
+            preview_sample_count = len(self.preview_samples)
+            preview_ready = bool(
+                camera_status["connected"]
+                and paper_calibration_ready
+                and preview_idle_state
+                and execution_idle
+                and self.preview_status != "planning"
+                and preview_sample_count >= self.preview_required_samples
+            )
+            preview_age = (
+                max(0.0, time.monotonic() - self.preview_generated_at)
+                if self.preview_generated_at
+                else None
+            )
             return {
                 "name": self.config["system"].get("name"),
                 "version": "1.0.0",
@@ -1115,9 +1770,15 @@ class PuzzleController:
                     "can_start": bool(
                         camera_status["connected"]
                         and motion_status["connected"]
+                        and motion_status.get(
+                            "ready",
+                            motion_status["connected"],
+                        )
                         and self.state in ("WAIT_START", "DONE")
                         and execution_idle
                         and start_not_inhibited
+                        and paper_calibration_ready
+                        and self.preview_status != "planning"
                     ),
                     "can_abort": bool(
                         self.state
@@ -1139,6 +1800,7 @@ class PuzzleController:
                             "ERROR",
                         )
                         and execution_idle
+                        and self.preview_status != "planning"
                     ),
                     "can_capture_background": bool(
                         camera_status["connected"]
@@ -1149,8 +1811,37 @@ class PuzzleController:
                             "SAFE_STOP",
                             "ERROR",
                         )
+                        and self.preview_status != "planning"
+                    ),
+                    "can_calibrate": can_calibrate,
+                    "can_preview": preview_ready,
+                    "can_clear_preview": bool(
+                        preview_idle_state
+                        and (
+                            self.preview_plan is not None
+                            or self.preview_status
+                            in ("planning", "error", "stale")
+                        )
                     ),
                 },
+                "preview": {
+                    "id": self.preview_id,
+                    "status": self.preview_status,
+                    "active": self.preview_plan is not None,
+                    "mode": self.preview_mode,
+                    "sample_count": int(preview_sample_count),
+                    "required_samples": int(self.preview_required_samples),
+                    "source_frame_id": self.preview_source_frame_id,
+                    "error": self.preview_error,
+                    "age_seconds": (
+                        round(float(preview_age), 1)
+                        if preview_age is not None
+                        else None
+                    ),
+                    "no_motion": True,
+                    "no_serial_tx": True,
+                },
+                "plan_source": plan_source,
                 "plan_error": self.plan_error,
                 "plan_attempts": int(self.plan_attempts),
                 "verification": self.verification_report,
@@ -1159,7 +1850,7 @@ class PuzzleController:
                 "motion": motion_status,
                 "system": dict(self.system_metrics),
                 "detections": detections,
-                "plan": self._public_plan(),
+                "plan": self._public_plan(display_plan, plan_source),
                 "events": list(self.events)[-40:],
                 "event_id": int(self.event_id),
                 "server_time": datetime.datetime.now().isoformat(),
