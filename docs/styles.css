@@ -466,6 +466,445 @@ img {
   box-shadow: 0 0 9px currentColor;
 }
 
+.synthetic-console {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #2c3732;
+  background: #090d0b;
+  box-shadow: inset 0 0 48px rgba(80, 132, 98, 0.025);
+}
+
+.synthetic-console::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 38%, rgba(255, 255, 255, 0.025) 49%, transparent 60%);
+  transform: translateX(-100%);
+  animation: console-scan 7s ease-in-out infinite;
+}
+
+@keyframes console-scan {
+  0%, 72% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.sc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 42px;
+  padding: 0 13px;
+  border-bottom: 1px solid var(--line-soft);
+  background: #0d1410;
+}
+
+.sc-title,
+.sc-status,
+.sc-label,
+.sc-vision-foot,
+.sc-metrics,
+.sc-mode,
+.sc-start,
+.sc-state,
+.sc-actions {
+  font-family: var(--mono);
+}
+
+.sc-title,
+.sc-status {
+  display: flex;
+  align-items: center;
+}
+
+.sc-title {
+  gap: 8px;
+}
+
+.sc-title > i {
+  display: grid;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--amber);
+  transform: rotate(45deg);
+}
+
+.sc-title > i::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin: auto;
+  background: var(--amber);
+}
+
+.sc-title span {
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.sc-title small {
+  color: var(--dim);
+  font-size: 6px;
+  letter-spacing: 0.08em;
+}
+
+.sc-status {
+  gap: 7px;
+  color: var(--green);
+  font-size: 6px;
+  letter-spacing: 0.07em;
+}
+
+.sc-status > i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 8px rgba(114, 218, 117, 0.7);
+}
+
+.sc-status b {
+  margin-left: 8px;
+  color: var(--amber);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.sc-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.58fr) minmax(150px, 0.72fr);
+  gap: 7px;
+  padding: 7px;
+}
+
+.sc-vision,
+.sc-controls {
+  min-width: 0;
+  border: 1px solid var(--line-soft);
+  background: #0d1310;
+}
+
+.sc-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 27px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--dim);
+  font-size: 6px;
+  letter-spacing: 0.07em;
+}
+
+.sc-label span {
+  color: #aeb8b3;
+}
+
+.sc-label b {
+  color: var(--green);
+  font-size: 5px;
+  font-weight: 500;
+}
+
+.sc-board {
+  position: relative;
+  aspect-ratio: 1.44 / 1;
+  margin: 7px;
+  overflow: hidden;
+  border: 2px solid var(--blue);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px),
+    #080b0a;
+  background-size: 18px 18px;
+}
+
+.sc-zone {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  padding: 7px;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+.sc-source {
+  left: 0;
+  border: 2px solid var(--amber);
+  color: var(--amber);
+}
+
+.sc-target {
+  right: 0;
+  border: 2px solid var(--green);
+  color: var(--green);
+}
+
+.sc-source::after,
+.sc-target::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -1px;
+  bottom: 0;
+  width: 1px;
+  background: var(--red);
+  box-shadow: 0 0 8px rgba(239, 108, 100, 0.38);
+}
+
+.sc-target::after {
+  display: none;
+}
+
+.sc-piece,
+.sc-goal,
+.sc-route {
+  position: absolute;
+  display: block;
+}
+
+.sc-piece {
+  z-index: 4;
+  width: 17%;
+  height: 18%;
+  filter: drop-shadow(0 5px 5px rgba(0, 0, 0, 0.3));
+}
+
+.sc-piece::before {
+  content: "";
+  position: absolute;
+  top: 48%;
+  left: 48%;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+  border: 2px solid rgba(255, 255, 255, 0.76);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.sc-piece::after {
+  content: attr(data-piece);
+  position: absolute;
+  top: 6px;
+  left: 9px;
+  color: rgba(4, 8, 6, 0.78);
+  font-family: var(--mono);
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 800;
+}
+
+.sc-piece-1 {
+  top: 19%;
+  left: 8%;
+  transform: rotate(14deg);
+  clip-path: polygon(0 0, 100% 15%, 68% 100%, 8% 78%);
+  background: var(--amber);
+}
+
+.sc-piece-2 {
+  top: 48%;
+  left: 27%;
+  transform: rotate(-18deg);
+  clip-path: polygon(16% 0, 100% 22%, 76% 100%, 0 72%);
+  background: var(--green);
+}
+
+.sc-piece-3 {
+  bottom: 10%;
+  left: 7%;
+  transform: rotate(8deg);
+  clip-path: polygon(22% 0, 100% 0, 74% 87%, 0 100%);
+  background: var(--cyan);
+}
+
+.sc-piece-4 {
+  top: 18%;
+  left: 31%;
+  transform: rotate(37deg);
+  clip-path: polygon(0 0, 100% 0, 83% 58%, 47% 100%, 0 71%);
+  background: var(--magenta);
+}
+
+.sc-goal {
+  z-index: 1;
+  width: 14%;
+  height: 26%;
+  border: 2px dashed currentColor;
+  opacity: 0.82;
+}
+
+.sc-goal-1 { top: 18%; left: 62%; color: var(--amber); transform: rotate(7deg); }
+.sc-goal-2 { top: 45%; left: 72%; color: var(--green); transform: rotate(-6deg); }
+.sc-goal-3 { top: 49%; left: 58%; color: var(--cyan); transform: rotate(4deg); }
+.sc-goal-4 { top: 20%; left: 76%; color: var(--magenta); transform: rotate(-8deg); }
+
+.sc-route {
+  z-index: 3;
+  height: 2px;
+  transform-origin: left center;
+  opacity: 0.9;
+}
+
+.sc-route::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -1px;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+}
+
+.sc-route-1 { top: 28%; left: 20%; width: 45%; color: var(--amber); background: currentColor; transform: rotate(2deg); }
+.sc-route-2 { top: 58%; left: 34%; width: 41%; color: var(--green); background: currentColor; transform: rotate(-2deg); }
+.sc-route-3 { top: 75%; left: 18%; width: 44%; color: var(--cyan); background: currentColor; transform: rotate(-18deg); }
+.sc-route-4 { top: 28%; left: 41%; width: 39%; color: var(--magenta); background: currentColor; transform: rotate(16deg); }
+
+.sc-vision-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 9px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--dim);
+  font-size: 6px;
+}
+
+.sc-vision-foot b {
+  color: var(--text);
+  font-size: 6px;
+  font-weight: 500;
+}
+
+.sc-mode {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  margin: 6px 6px 0;
+  padding: 0 8px;
+  border: 1px solid var(--line-soft);
+  color: var(--dim);
+  font-size: 6px;
+}
+
+.sc-mode.selected {
+  border-color: var(--amber-soft);
+  background: rgba(255, 184, 28, 0.06);
+  color: var(--amber);
+}
+
+.sc-mode b {
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 8px;
+}
+
+.sc-mode small {
+  font-size: 7px;
+}
+
+.sc-start {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 35px;
+  margin: 7px 6px;
+  padding: 0 9px;
+  background: var(--amber);
+  color: #171207;
+  font-size: 8px;
+}
+
+.sc-start small {
+  font-size: 5px;
+}
+
+.sc-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  margin: 8px 6px;
+  color: var(--dim);
+  font-size: 4px;
+}
+
+.sc-state i {
+  flex: 1;
+  height: 1px;
+  background: var(--green);
+}
+
+.sc-actions {
+  margin: 0 6px 6px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.sc-actions div {
+  display: grid;
+  grid-template-columns: 19px 1fr auto;
+  align-items: center;
+  gap: 5px;
+  min-height: 25px;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--dim);
+  font-size: 5px;
+}
+
+.sc-actions b {
+  color: #aeb8b3;
+  font-size: 5px;
+  font-weight: 500;
+}
+
+.sc-actions small {
+  color: var(--amber);
+  font-size: 5px;
+}
+
+.sc-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  padding: 0 7px 7px;
+}
+
+.sc-metrics div {
+  min-height: 40px;
+  padding: 7px 9px;
+  border: 1px solid var(--line-soft);
+  background: #0d1310;
+}
+
+.sc-metrics span {
+  display: block;
+  color: var(--dim);
+  font-size: 5px;
+}
+
+.sc-metrics b {
+  display: block;
+  margin-top: 3px;
+  color: var(--green);
+  font-size: 7px;
+  font-weight: 500;
+}
+
 .console-shot {
   position: relative;
   margin: 0;
@@ -1752,53 +2191,402 @@ img {
 
 .interface-frame {
   position: relative;
-  max-height: 850px;
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  background: #080b0a;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.014) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.014) 1px, transparent 1px),
+    #080b0a;
+  background-size: 24px 24px;
   box-shadow: 0 34px 80px rgba(0, 0, 0, 0.34);
 }
 
 .interface-frame::after {
   content: "";
   position: absolute;
-  inset: auto 0 0;
-  height: 22%;
-  background: linear-gradient(transparent, rgba(8, 11, 10, 0.92));
+  top: -1px;
+  right: -1px;
+  width: 34px;
+  height: 34px;
+  border-top: 2px solid var(--amber);
+  border-right: 2px solid var(--amber);
   pointer-events: none;
 }
 
-.interface-frame img {
-  display: block;
-  width: 100%;
-  filter: saturate(0.88) contrast(1.02);
+.blueprint-head,
+.blueprint-foot,
+.blueprint-title,
+.blueprint-telemetry,
+.bp-task,
+.bp-start,
+.bp-state-title,
+.bp-plan-row {
+  font-family: var(--mono);
 }
 
-.interface-frame figcaption {
-  position: absolute;
-  z-index: 2;
-  right: 25px;
-  bottom: 24px;
-  left: 25px;
+.blueprint-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 15px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(8, 11, 10, 0.82);
-  backdrop-filter: blur(12px);
+  gap: 16px;
+  min-height: 58px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(13, 19, 16, 0.94);
 }
 
-.interface-frame figcaption span {
+.blueprint-head > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #aab5af;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.blueprint-head > span i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 10px rgba(114, 218, 117, 0.55);
+}
+
+.blueprint-head > div {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.blueprint-head > div b {
   color: var(--green);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+
+.blueprint-head > div strong {
+  color: var(--amber);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.blueprint-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.52fr) minmax(225px, 0.7fr);
+  gap: 9px;
+  padding: 9px;
+}
+
+.blueprint-vision,
+.blueprint-control {
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: rgba(13, 19, 16, 0.94);
+}
+
+.blueprint-title {
+  display: grid;
+  grid-template-columns: 30px auto 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 13px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.blueprint-title span {
+  color: var(--amber);
   font-size: 8px;
 }
 
-.interface-frame figcaption b {
-  font-size: 11px;
+.blueprint-title b {
+  font-family: var(--sans);
+  font-size: 12px;
+}
+
+.blueprint-title small {
+  justify-self: end;
+  color: var(--dim);
+  font-size: 6px;
+  letter-spacing: 0.06em;
+}
+
+.blueprint-board {
+  position: relative;
+  aspect-ratio: 1.55 / 1;
+  margin: 12px;
+  overflow: hidden;
+  border: 3px solid var(--blue);
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    #070a08;
+  background-size: 22px 22px;
+}
+
+.blueprint-board::before,
+.blueprint-board::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+}
+
+.blueprint-board::before {
+  left: 0;
+  border: 2px solid var(--amber);
+}
+
+.blueprint-board::after {
+  right: 0;
+  border: 2px solid var(--green);
+}
+
+.bp-source,
+.bp-target {
+  position: absolute;
+  z-index: 4;
+  top: 9px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+}
+
+.bp-source { left: 12px; color: var(--amber); }
+.bp-target { left: calc(50% + 12px); color: var(--green); }
+
+.bp-split {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--red);
+  box-shadow: 0 0 9px rgba(239, 108, 100, 0.45);
+}
+
+.bp-piece,
+.bp-target-shape,
+.bp-path {
+  position: absolute;
+  display: block;
+}
+
+.bp-piece {
+  z-index: 4;
+  width: 17%;
+  height: 18%;
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.34));
+}
+
+.bp-piece::after {
+  content: "+";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: rgba(255, 255, 255, 0.75);
+  font-family: var(--mono);
+  font-size: 15px;
+  font-style: normal;
+}
+
+.bp-piece-a { top: 19%; left: 8%; transform: rotate(17deg); clip-path: polygon(0 0, 100% 12%, 70% 100%, 5% 77%); background: var(--amber); }
+.bp-piece-b { top: 47%; left: 28%; transform: rotate(-16deg); clip-path: polygon(12% 0, 100% 24%, 77% 100%, 0 70%); background: var(--green); }
+.bp-piece-c { bottom: 9%; left: 8%; transform: rotate(8deg); clip-path: polygon(23% 0, 100% 0, 75% 88%, 0 100%); background: var(--cyan); }
+.bp-piece-d { top: 19%; left: 32%; transform: rotate(36deg); clip-path: polygon(0 0, 100% 0, 82% 59%, 47% 100%, 0 72%); background: var(--magenta); }
+
+.bp-target-shape {
+  z-index: 2;
+  width: 13%;
+  height: 27%;
+  border: 2px dashed currentColor;
+  opacity: 0.78;
+}
+
+.bp-target-a { top: 18%; left: 61%; color: var(--amber); transform: rotate(6deg); }
+.bp-target-b { top: 45%; left: 72%; color: var(--green); transform: rotate(-7deg); }
+.bp-target-c { top: 48%; left: 58%; color: var(--cyan); transform: rotate(5deg); }
+.bp-target-d { top: 19%; left: 76%; color: var(--magenta); transform: rotate(-8deg); }
+
+.bp-path {
+  z-index: 3;
+  height: 2px;
+  transform-origin: left center;
+  background: currentColor;
+}
+
+.bp-path::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: 0;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+}
+
+.bp-path-a { top: 27%; left: 20%; width: 44%; color: var(--amber); transform: rotate(2deg); }
+.bp-path-b { top: 57%; left: 34%; width: 41%; color: var(--green); transform: rotate(-1deg); }
+.bp-path-c { top: 74%; left: 18%; width: 45%; color: var(--cyan); transform: rotate(-18deg); }
+.bp-path-d { top: 29%; left: 41%; width: 40%; color: var(--magenta); transform: rotate(15deg); }
+
+.blueprint-telemetry {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 0 12px 12px;
+  border-top: 1px solid var(--line-soft);
+  border-left: 1px solid var(--line-soft);
+}
+
+.blueprint-telemetry div {
+  min-height: 51px;
+  padding: 9px;
+  border-right: 1px solid var(--line-soft);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.blueprint-telemetry span,
+.blueprint-telemetry b {
+  display: block;
+}
+
+.blueprint-telemetry span {
+  color: var(--dim);
+  font-size: 6px;
+}
+
+.blueprint-telemetry b {
+  margin-top: 4px;
+  color: var(--green);
+  font-size: 9px;
   font-weight: 500;
+}
+
+.blueprint-control {
+  padding-bottom: 10px;
+}
+
+.bp-task,
+.bp-plan-row {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 8px 0;
+  padding: 0 9px;
+  border: 1px solid var(--line-soft);
+}
+
+.bp-task {
+  min-height: 40px;
+  color: var(--dim);
+  font-size: 7px;
+}
+
+.bp-task.active {
+  border-color: var(--amber-soft);
+  background: rgba(255, 184, 28, 0.06);
+  color: var(--amber);
+}
+
+.bp-task b,
+.bp-plan-row b {
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 9px;
+}
+
+.bp-task small,
+.bp-plan-row small {
+  color: var(--dim);
+  font-size: 6px;
+}
+
+.bp-start {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 43px;
+  margin: 9px 8px;
+  padding: 0 11px;
+  background: var(--amber);
+  color: #161207;
+}
+
+.bp-start span { font-size: 10px; }
+.bp-start b { font-family: var(--sans); font-size: 10px; }
+.bp-start small { font-size: 6px; }
+
+.bp-state-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 15px 8px 8px;
+  color: var(--dim);
+  font-size: 6px;
+}
+
+.bp-state-title b {
+  color: var(--green);
+  font-size: 6px;
+  font-weight: 500;
+}
+
+.bp-state-rail {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  margin: 0 11px 13px;
+}
+
+.bp-state-rail::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  left: 4px;
+  height: 1px;
+  background: var(--green);
+}
+
+.bp-state-rail i {
+  position: relative;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 7px rgba(114, 218, 117, 0.45);
+}
+
+.bp-plan-row {
+  min-height: 33px;
+  border-right: 0;
+  border-left: 0;
+  color: var(--amber);
+  font-size: 6px;
+}
+
+.blueprint-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 35px;
+  padding: 0 18px;
+  border-top: 1px solid var(--line);
+  background: rgba(13, 19, 16, 0.94);
+  color: var(--dim);
+  font-size: 8px;
+  letter-spacing: 0.05em;
 }
 
 .engineering-grid {
@@ -2190,10 +2978,6 @@ img {
     transform: none;
   }
 
-  .interface-frame {
-    max-height: 900px;
-  }
-
   .scoreboard {
     grid-template-columns: 1fr;
   }
@@ -2482,13 +3266,59 @@ img {
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .interface-frame figcaption {
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
+  .sc-main {
+    grid-template-columns: 1fr;
   }
 
-  .interface-frame figcaption b {
+  .sc-controls {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .sc-controls > .sc-label,
+  .sc-controls > .sc-start,
+  .sc-controls > .sc-state,
+  .sc-controls > .sc-actions {
+    grid-column: 1 / -1;
+  }
+
+  .sc-mode {
+    margin: 0;
+  }
+
+  .sc-start {
+    margin: 0;
+  }
+
+  .sc-state {
+    margin: 4px 0;
+  }
+
+  .sc-actions {
+    margin: 0;
+  }
+
+  .sc-metrics {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .blueprint-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .blueprint-telemetry {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .blueprint-foot {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    padding-block: 10px;
+  }
+
+  .blueprint-title small {
     display: none;
   }
 

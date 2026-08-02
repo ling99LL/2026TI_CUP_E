@@ -101,22 +101,62 @@
 
         <div class="hero-visual reveal">
           <div class="visual-meta">
-            <span><i></i> ALGORITHM DEBUG CAPTURE</span>
-            <span>JETSON NANO / 01</span>
+            <span><i></i> SYSTEM MODEL / LIVE LOGIC</span>
+            <span>JETSON NANO / C → P → M</span>
           </div>
-          <figure class="console-shot">
-            <img
-              src="./images/hero-console.jpg"
-              width="1600"
-              height="1000"
-              alt="Jetson Nano 拼图装置算法调试界面，左侧为 SOURCE 碎片区，右侧为 TARGET 拼图区，画面叠加识别轮廓与搬运路径"
-              fetchpriority="high"
-            >
-            <figcaption>
-              <span>LIVE VISION</span>
-              <span>识别轮廓 / 抓取点 / 目标姿态 / 运动路径</span>
-            </figcaption>
-          </figure>
+          <div
+            class="synthetic-console"
+            role="img"
+            aria-label="抽象化的拼图上位机界面：左侧 SOURCE 碎片经规划路径移动到右侧 TARGET，右边展示任务状态与动作序列"
+          >
+            <div class="sc-head">
+              <div class="sc-title"><i></i><span>拼图装置</span><small>PUZZLE ASSEMBLY</small></div>
+              <div class="sc-status"><i></i><span>READY</span><b>02:00.0</b></div>
+            </div>
+            <div class="sc-main">
+              <div class="sc-vision">
+                <div class="sc-label"><span>01 · LIVE VISION</span><b>10 FRAME FUSION</b></div>
+                <div class="sc-board">
+                  <div class="sc-zone sc-source"><span>SOURCE</span></div>
+                  <div class="sc-zone sc-target"><span>TARGET</span></div>
+                  <i class="sc-piece sc-piece-1" data-piece="P1"></i>
+                  <i class="sc-piece sc-piece-2" data-piece="P2"></i>
+                  <i class="sc-piece sc-piece-3" data-piece="P3"></i>
+                  <i class="sc-piece sc-piece-4" data-piece="P4"></i>
+                  <i class="sc-goal sc-goal-1"></i>
+                  <i class="sc-goal sc-goal-2"></i>
+                  <i class="sc-goal sc-goal-3"></i>
+                  <i class="sc-goal sc-goal-4"></i>
+                  <i class="sc-route sc-route-1"></i>
+                  <i class="sc-route sc-route-2"></i>
+                  <i class="sc-route sc-route-3"></i>
+                  <i class="sc-route sc-route-4"></i>
+                </div>
+                <div class="sc-vision-foot"><span>GEOMETRY</span><b>PIECES 4 / 4</b><span>PLAN READY</span></div>
+              </div>
+              <div class="sc-controls">
+                <div class="sc-label"><span>02 · MISSION</span><b>1 / 2 / 3</b></div>
+                <div class="sc-mode selected"><span>01</span><b>固定四片</b><small>50</small></div>
+                <div class="sc-mode"><span>02</span><b>未知纯白</b><small>20</small></div>
+                <div class="sc-mode"><span>03</span><b>扑克牌纹理</b><small>30</small></div>
+                <div class="sc-start">▶ <span>开始执行</span><small>SPACE</small></div>
+                <div class="sc-state">
+                  <span>CAPTURE</span><i></i><span>DETECT</span><i></i><span>PLAN</span><i></i><span>EXECUTE</span>
+                </div>
+                <div class="sc-actions">
+                  <div><span>01</span><b>P1 · MOVE X/Y</b><small>R +83°</small></div>
+                  <div><span>02</span><b>P3 · PICK / PLACE</b><small>R +32°</small></div>
+                  <div><span>03</span><b>P2 · MOVE X/Y</b><small>R −28°</small></div>
+                </div>
+              </div>
+            </div>
+            <div class="sc-metrics">
+              <div><span>PIECES</span><b>4 / 4</b></div>
+              <div><span>GEOMETRY</span><b>0.18</b></div>
+              <div><span>SERIAL</span><b>ACTUATION</b></div>
+              <div><span>PLAN</span><b>READY</b></div>
+            </div>
+          </div>
           <div class="floating-stat floating-stat-a">
             <small>VISION PIPELINE</small><strong>10 帧融合</strong>
           </div>
@@ -564,16 +604,48 @@
             </div>
           </div>
 
-          <figure class="interface-frame reveal">
-            <img
-              src="./images/puzzle-system-demo-web.jpg"
-              width="1800"
-              height="2813"
-              loading="lazy"
-              alt="多组 Jetson Nano 拼图识别与路径规划实机截图合集"
-            >
-            <figcaption><span>10 SCENES</span><b>2–4 片不同形状的识别与规划结果</b></figcaption>
-          </figure>
+          <div
+            class="interface-frame reveal"
+            role="img"
+            aria-label="拼图上位机控制台的信息架构示意，包括实时视觉、任务选择、状态机、动作序列与系统遥测"
+          >
+            <div class="blueprint-head">
+              <span><i></i> JETSON PUZZLE / OPERATOR CONSOLE</span>
+              <div><b>READY</b><strong>02:00.0</strong></div>
+            </div>
+            <div class="blueprint-grid">
+              <section class="blueprint-vision">
+                <div class="blueprint-title"><span>01</span><b>实时视觉</b><small>LIVE VISION / PATH OVERLAY</small></div>
+                <div class="blueprint-board">
+                  <span class="bp-source">SOURCE</span><span class="bp-target">TARGET</span>
+                  <i class="bp-split"></i>
+                  <i class="bp-piece bp-piece-a"></i><i class="bp-piece bp-piece-b"></i>
+                  <i class="bp-piece bp-piece-c"></i><i class="bp-piece bp-piece-d"></i>
+                  <i class="bp-target-shape bp-target-a"></i><i class="bp-target-shape bp-target-b"></i>
+                  <i class="bp-target-shape bp-target-c"></i><i class="bp-target-shape bp-target-d"></i>
+                  <i class="bp-path bp-path-a"></i><i class="bp-path bp-path-b"></i>
+                  <i class="bp-path bp-path-c"></i><i class="bp-path bp-path-d"></i>
+                </div>
+                <div class="blueprint-telemetry">
+                  <div><span>PIECES</span><b>4</b></div><div><span>SCORE</span><b>0.18</b></div>
+                  <div><span>PLANNER</span><b>READY</b></div><div><span>SERIAL</span><b>ONLINE</b></div>
+                </div>
+              </section>
+              <aside class="blueprint-control">
+                <div class="blueprint-title"><span>02</span><b>选择任务</b><small>SELECT MISSION</small></div>
+                <div class="bp-task active"><span>01</span><b>固定四片</b><small>50 分</small></div>
+                <div class="bp-task"><span>02</span><b>未知纯白</b><small>20 分</small></div>
+                <div class="bp-task"><span>03</span><b>扑克牌纹理</b><small>30 分</small></div>
+                <div class="bp-start"><span>▶</span><b>开始执行</b><small>START / SPACE</small></div>
+                <div class="bp-state-title"><span>STATE MACHINE</span><b>PLAN READY</b></div>
+                <div class="bp-state-rail"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="bp-plan-row"><span>01</span><b>MOVE X → MOVE Y</b><small>P1</small></div>
+                <div class="bp-plan-row"><span>02</span><b>PICK → ROTATE</b><small>P1</small></div>
+                <div class="bp-plan-row"><span>03</span><b>MOVE X → PLACE</b><small>P1</small></div>
+              </aside>
+            </div>
+            <div class="blueprint-foot"><span>CAMERA / ONLINE</span><span>STM32 / ACTUATION</span><span>HDMI AUDIO / READY</span></div>
+          </div>
         </div>
       </section>
 
