@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#080b0a">
+    <meta
+      name="description"
+      content="2026 TI 杯 E 题拼图装置 Jetson Nano 上位机：从视觉感知、拼图求解、路径规划到 STM32 执行的完整技术实现。"
+    >
+    <meta name="robots" content="index,follow">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="zh_CN">
+    <meta property="og:title" content="Jetson Puzzle · 2026 TI 杯 E 题拼图装置">
+    <meta
+      property="og:description"
+      content="看见碎片，理解组合，规划路径，驱动机构——一套运行在 Jetson Nano 上的自主拼图上位机。"
+    >
+    <meta property="og:url" content="https://ling99ll.github.io/2026TI_CUP_E/">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Jetson Puzzle · 2026 TI 杯 E 题">
+    <meta
+      name="twitter:description"
+      content="Jetson Nano 视觉上位机：识别、求解、规划与串口执行。"
+    >
+    <title>Jetson Puzzle · 2026 TI 杯 E 题拼图装置</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./app.js" defer></script>
+    <noscript><style>.reveal{opacity:1!important;transform:none!important}</style></noscript>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到正文</a>
+    <div class="page-progress" aria-hidden="true"><span id="page-progress"></span></div>
+    <div class="ambient-grid" aria-hidden="true"></div>
+
+    <header class="site-header" id="top">
+      <a class="brand" href="#top" aria-label="返回页面顶部">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="brand-copy">
+          <strong>JETSON PUZZLE</strong>
+          <small>2026 TI CUP · E</small>
+        </span>
+      </a>
+
+      <button
+        class="nav-toggle"
+        id="nav-toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="primary-nav"
+      >
+        <span></span><span></span><span></span>
+        <span class="sr-only">打开导航</span>
+      </button>
+
+      <nav class="primary-nav" id="primary-nav" aria-label="主导航">
+        <a href="#challenge">赛题</a>
+        <a href="#pipeline">思路</a>
+        <a href="#algorithms">算法</a>
+        <a href="#system">系统</a>
+        <a href="#results">实机</a>
+      </nav>
+
+      <a
+        class="header-github"
+        href="https://github.com/ling99LL/2026TI_CUP_E"
+        target="_blank"
+        rel="noreferrer"
+      >
+        <span>GitHub</span><b aria-hidden="true">↗</b>
+      </a>
+    </header>
+
+    <main id="main-content">
+      <section class="hero section-shell">
+        <div class="hero-copy reveal">
+          <div class="kicker"><i></i> 2026 全国大学生电子设计竞赛 · E 题</div>
+          <h1>
+            让机器<br>
+            <span>理解一块拼图。</span>
+          </h1>
+          <p class="hero-lead">
+            看见碎片、推理组合、规划动作、驱动机构。我们在 Jetson Nano 上构建了一套
+            从单目视觉到 STM32 执行的完整拼图上位机，让随机散落的碎片在一次全局规划后自主归位。
+          </p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#algorithms">拆解核心算法 <span>↓</span></a>
+            <a
+              class="button button-secondary"
+              href="https://github.com/ling99LL/2026TI_CUP_E"
+              target="_blank"
+              rel="noreferrer"
+            >源码仓库 <span>↗</span></a>
+          </div>
+          <ul class="hero-notes" aria-label="项目关键特征">
+            <li><i></i> Classical CV</li>
+            <li><i></i> Global Planner</li>
+            <li><i></i> PZ2 / UART</li>
+          </ul>
+        </div>
+
+        <div class="hero-visual reveal">
+          <div class="visual-meta">
+            <span><i></i> ALGORITHM DEBUG CAPTURE</span>
+            <span>JETSON NANO / 01</span>
+          </div>
+          <figure class="console-shot">
+            <img
+              src="./images/hero-console.jpg"
+              width="1600"
+              height="1000"
+              alt="Jetson Nano 拼图装置算法调试界面，左侧为 SOURCE 碎片区，右侧为 TARGET 拼图区，画面叠加识别轮廓与搬运路径"
+              fetchpriority="high"
+            >
+            <figcaption>
+              <span>LIVE VISION</span>
+              <span>识别轮廓 / 抓取点 / 目标姿态 / 运动路径</span>
+            </figcaption>
+          </figure>
+          <div class="floating-stat floating-stat-a">
+            <small>VISION PIPELINE</small><strong>10 帧融合</strong>
+          </div>
+          <div class="floating-stat floating-stat-b">
+            <small>MOTION PLAN</small><strong>一次生成</strong>
+          </div>
+        </div>
+      </section>
+
+      <section class="spec-ribbon" aria-label="赛题关键约束">
+        <div class="spec-track section-shell">
+          <article><b>01–04</b><span>现场随机碎片数量</span></article>
+          <article><b>≤ 5</b><span>单片多边形边数</span></article>
+          <article><b>90×50—120×90</b><span>目标矩形尺寸 / mm</span></article>
+          <article><b>120 s</b><span>单次任务时间基准</span></article>
+        </div>
+      </section>
+
+      <section class="section-shell challenge" id="challenge">
+        <div class="section-heading reveal">
+          <div>
+            <span class="section-number">01 / CHALLENGE</span>
+            <h2>赛题要求的是闭环系统，<br>不只是“识别出白色”。</h2>
+          </div>
+          <p>
+            纵向 A4 被划分为源区与目标区；碎片随机摆放、形状未知、环境光不可控。
+            设备要在无人干预下完成感知、求解和搬运，并以声光信号结束计时。
+          </p>
+        </div>
+
+        <div class="challenge-grid">
+          <article class="challenge-card wide reveal">
+            <div class="paper-demo" aria-hidden="true">
+              <div class="paper-half source-half">
+                <span>SOURCE</span>
+                <i class="piece p1"></i><i class="piece p2"></i><i class="piece p3"></i><i class="piece p4"></i>
+              </div>
+              <div class="paper-split"></div>
+              <div class="paper-half target-half">
+                <span>TARGET</span>
+                <div class="target-rect"></div>
+              </div>
+            </div>
+            <div>
+              <span class="card-index">A4 / WORKSPACE</span>
+              <h3>把“上 / 下”旋转成“左 / 右”</h3>
+              <p>
+                为适配横屏显示与机构行程，上位机将赛题中的纵向 A4 视图旋转呈现：左侧 SOURCE，右侧 TARGET。
+                手动点选四角完成纸面标定，之后所有轮廓、抓取点和目标位置都统一到毫米坐标。
+              </p>
+            </div>
+          </article>
+
+          <article class="challenge-card reveal">
+            <span class="card-index">TASK / 01</span>
+            <strong class="score">50<small>分</small></strong>
+            <h3>固定四片</h3>
+            <p>自备四片模板；20 分搬运、30 分拼成正确矩形。</p>
+          </article>
+
+          <article class="challenge-card reveal">
+            <span class="card-index">TASK / 02</span>
+            <strong class="score">20<small>分</small></strong>
+            <h3>未知纯白</h3>
+            <p>现场提供 1–4 片未知几何碎片，在线搜索矩形组合。</p>
+          </article>
+
+          <article class="challenge-card reveal">
+            <span class="card-index">TASK / 03</span>
+            <strong class="score">30<small>分</small></strong>
+            <h3>扑克牌纹理</h3>
+            <p>不仅几何吻合，还要让相邻花纹连续、方向正确。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="pipeline-section" id="pipeline">
+        <div class="section-shell">
+          <div class="section-heading reveal">
+            <div>
+              <span class="section-number">02 / APPROACH</span>
+              <h2>一张图像，沿着确定的数据链<br>变成机械动作。</h2>
+            </div>
+            <p>
+              相机只负责提供像素。真正的系统价值在于把像素逐层变成可验证、可执行的结构化信息，
+              并在上位机与下位机之间划清职责边界。
+            </p>
+          </div>
+
+          <ol class="pipeline reveal">
+            <li>
+              <span class="pipe-index">01</span>
+              <b>采集</b>
+              <small>1280 × 720 MJPEG</small>
+              <i>FRAME</i>
+            </li>
+            <li>
+              <span class="pipe-index">02</span>
+              <b>标定</b>
+              <small>四角 → 纸面坐标</small>
+              <i>HOMOGRAPHY</i>
+            </li>
+            <li>
+              <span class="pipe-index">03</span>
+              <b>分割</b>
+              <small>黑底 / 非纸面颜色</small>
+              <i>MASK</i>
+            </li>
+            <li>
+              <span class="pipe-index">04</span>
+              <b>建模</b>
+              <small>轮廓 / 顶点 / 抓取点</small>
+              <i>POLYGON</i>
+            </li>
+            <li>
+              <span class="pipe-index">05</span>
+              <b>求解</b>
+              <small>模板配准 / 组合搜索</small>
+              <i>LAYOUT</i>
+            </li>
+            <li>
+              <span class="pipe-index">06</span>
+              <b>规划</b>
+              <small>姿态 + 搬运顺序</small>
+              <i>PLAN</i>
+            </li>
+            <li>
+              <span class="pipe-index">07</span>
+              <b>执行</b>
+              <small>PZ2 v3 → STM32</small>
+              <i>ACTIONS</i>
+            </li>
+          </ol>
+
+          <div class="approach-callout reveal">
+            <span>DESIGN DECISION</span>
+            <p>
+              <strong>先稳定截图，再一次规划。</strong>
+              连续视觉用于等待场景稳定与界面反馈；达到阈值后，对最近 10 帧做时域融合，只生成一次全局搬运方案，
+              避免边执行边重算造成目标漂移。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-shell algorithms" id="algorithms">
+        <div class="section-heading reveal">
+          <div>
+            <span class="section-number">03 / ALGORITHMS</span>
+            <h2>三项任务，复用同一套视觉骨架，<br>在“如何求解”处分流。</h2>
+          </div>
+          <p>
+            共享纸面标定、碎片提取、稳定性判断和运动接口；针对已知模板、未知几何、纹理拼接分别选择更合适的搜索空间。
+          </p>
+        </div>
+
+        <div class="algorithm-lab reveal">
+          <div class="algorithm-tabs" role="tablist" aria-label="选择算法任务">
+            <button
+              id="tab-fixed"
+              class="algorithm-tab active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="panel-fixed"
+              data-algorithm="fixed"
+            >
+              <span>01</span><b>固定四片</b><small>Template</small>
+            </button>
+            <button
+              id="tab-geometry"
+              class="algorithm-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-geometry"
+              data-algorithm="geometry"
+              tabindex="-1"
+            >
+              <span>02</span><b>未知纯白</b><small>Geometry</small>
+            </button>
+            <button
+              id="tab-texture"
+              class="algorithm-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="panel-texture"
+              data-algorithm="texture"
+              tabindex="-1"
+            >
+              <span>03</span><b>扑克牌纹理</b><small>Texture</small>
+            </button>
+          </div>
+
+          <div class="algorithm-panels">
+            <article
+              class="algorithm-panel active"
+              id="panel-fixed"
+              role="tabpanel"
+              aria-labelledby="tab-fixed"
+              data-panel="fixed"
+            >
+              <div class="algo-copy">
+                <div class="algo-label">KNOWN SHAPES / RIGID REGISTRATION</div>
+                <h3>模板是先验，任务变成四个刚体姿态的唯一匹配。</h3>
+                <p>
+                  预先用毫米坐标描述四块标准碎片。运行时对检测轮廓重采样，通过刚体配准比较形状，
+                  再做全局唯一分配，避免多个观测同时“认成”同一模板。
+                </p>
+                <ol class="algo-steps">
+                  <li><b>轮廓归一化</b><span>面积、顶点和闭合边界统一到纸面毫米坐标</span></li>
+                  <li><b>形状初筛</b><span>用 matchShapes I1 构造观测与模板的代价矩阵</span></li>
+                  <li><b>刚体配准</b><span>仅搜索旋转与平移，不允许缩放或镜像</span></li>
+                  <li><b>唯一分配</b><span>在所有匹配组合中寻找全局最小代价</span></li>
+                  <li><b>目标落位</b><span>保留 1 mm 拼缝，当前配置整体旋转 270°</span></li>
+                </ol>
+                <div class="algo-specs"><span>4 TEMPLATES</span><span>SHAPE I1</span><span>RIGID ONLY</span></div>
+              </div>
+              <div class="algo-visual">
+                <div class="equation">
+                  <span>R*, t*</span>
+                  <b>= arg min Σ ‖Rpᵢ + t − qᵢ‖²</b>
+                  <small>观测轮廓 p → 模板轮廓 q</small>
+                </div>
+                <div class="mini-matrix" role="img" aria-label="四个观测与四个模板的匹配代价示意">
+                  <div><i class="hot"></i><i></i><i></i><i></i></div>
+                  <div><i></i><i></i><i class="hot"></i><i></i></div>
+                  <div><i></i><i></i><i></i><i class="hot"></i></div>
+                  <div><i></i><i class="hot"></i><i></i><i></i></div>
+                </div>
+                <span class="visual-caption">4 × 4 COST MATRIX · UNIQUE ASSIGNMENT</span>
+              </div>
+            </article>
+
+            <article
+              class="algorithm-panel"
+              id="panel-geometry"
+              role="tabpanel"
+              aria-labelledby="tab-geometry"
+              data-panel="geometry"
+              hidden
+            >
+              <div class="algo-copy">
+                <div class="algo-label">UNKNOWN SHAPES / CONSTRAINED SEARCH</div>
+                <h3>没有模板，就把“能否拼成矩形”写成约束搜索。</h3>
+                <p>
+                  面积最大的碎片固定为锚点，减少整体平移与旋转自由度；其余碎片根据边长、方向和端点角度生成候选接缝，
+                  用深度优先搜索逐片放置，并尽早剪掉重叠、越界和无法形成矩形的分支。
+                </p>
+                <ol class="algo-steps">
+                  <li><b>锚点优先</b><span>最大面积碎片先落位，建立稳定参考系</span></li>
+                  <li><b>接缝生成</b><span>完整边与分段边都可参与对齐，覆盖复杂切分</span></li>
+                  <li><b>搜索剪枝</b><span>节点上限、分支上限、超时与碰撞检查共同约束</span></li>
+                  <li><b>矩形评分</b><span>综合接缝、填充缺口、边界、尺寸与重叠代价</span></li>
+                </ol>
+                <div class="algo-specs"><span>≤ 24K NODES</span><span>56 BRANCHES</span><span>3 s BUDGET</span></div>
+              </div>
+              <div class="algo-visual search-visual">
+                <div class="search-tree" aria-hidden="true">
+                  <span class="root">ANCHOR</span>
+                  <span class="node n1">P2·E1</span><span class="node n2">P3·E2</span>
+                  <span class="node n3 muted">× overlap</span><span class="node n4">P4·E0</span>
+                  <span class="node n5 winner">RECT ✓</span>
+                  <i class="line l1"></i><i class="line l2"></i><i class="line l3"></i><i class="line l4"></i><i class="line l5"></i>
+                </div>
+                <div class="search-score">
+                  S = 5G<sub>fill</sub> + 1.8G<sub>size</sub> + 0.22G<sub>seam</sub> + 0.55G<sub>outer</sub>
+                </div>
+                <span class="visual-caption">ANCHOR → JOIN → PRUNE → RECTANGLE</span>
+              </div>
+            </article>
+
+            <article
+              class="algorithm-panel"
+              id="panel-texture"
+              role="tabpanel"
+              aria-labelledby="tab-texture"
+              data-panel="texture"
+              hidden
+            >
+              <div class="algo-copy">
+                <div class="algo-label">GEOMETRY + APPEARANCE CONTINUITY</div>
+                <h3>几何先缩小答案，纹理再决定哪条接缝真正连续。</h3>
+                <p>
+                  扑克牌碎片仍使用几何搜索生成候选，但每条边额外采样 Lab 颜色与梯度方向描述子。
+                  对齐后的两侧若颜色突变、笔画断裂或梯度方向不一致，就会增加纹理代价。
+                </p>
+                <ol class="algo-steps">
+                  <li><b>边缘采样</b><span>每条边取 24 个位置，并向碎片内部采样三层像素</span></li>
+                  <li><b>方向对齐</b><span>反向比较相接边，保证纹理采样顺序一致</span></li>
+                  <li><b>几何门控</b><span>只对形状可行的候选计算纹理，控制搜索规模</span></li>
+                  <li><b>联合评分</b><span>Lab、Sobel 梯度、红/黑墨迹组成特征，纹理项权重 0.4</span></li>
+                </ol>
+                <div class="algo-specs"><span>24 SAMPLES</span><span>3 DEPTHS</span><span>5-D FEATURE</span></div>
+              </div>
+              <div class="algo-visual texture-visual">
+                <div class="texture-seam" aria-hidden="true">
+                  <div class="texture-side side-a"><i></i><i></i><i></i><i></i><i></i></div>
+                  <div class="seam-line"><span>ΔE + ∇</span></div>
+                  <div class="texture-side side-b"><i></i><i></i><i></i><i></i><i></i></div>
+                </div>
+                <div class="score-formula">
+                  <span>S = S<sub>geometry</sub> +</span><b>0.4 S<sub>texture</sub></b>
+                </div>
+                <span class="visual-caption">LAB COLOR · GRADIENT CONTINUITY</span>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="vision-section">
+        <div class="section-shell vision-layout">
+          <div class="vision-copy reveal">
+            <span class="section-number">04 / ROBUST VISION</span>
+            <h2>把抖动留在规划之前。</h2>
+            <p>
+              比起不断提高分辨率，系统更关注“每次得到同一个答案”。相机保持高清采集，检测分支缩放到 560 px 宽，
+              再通过手动标定、轻量形态学和多帧融合换取 Jetson Nano 上的稳定实时性。
+            </p>
+            <div class="vision-numbers">
+              <article><strong>1280 × 720</strong><span>相机采集</span></article>
+              <article><strong>560 px</strong><span>视觉分析宽度</span></article>
+              <article><strong>10 frames</strong><span>稳定确认与融合</span></article>
+              <article><strong>1 mm / 2°</strong><span>质心 / 角度阈值</span></article>
+            </div>
+          </div>
+
+          <div class="vision-stack reveal">
+            <article>
+              <span>CAL / 01</span>
+              <h3>四角手动标定</h3>
+              <p>赛前点击 A4 四角，避免外围黑色机构、线缆或桌面物件干扰纸框定位。</p>
+            </article>
+            <article>
+              <span>SEG / 02</span>
+              <h3>黑底非纸面分割</h3>
+              <p>从黑色 A4 中提取非黑组件，只使用 3 × 3 开闭运算，尽量保留相邻碎片的分离边界。</p>
+            </article>
+            <article>
+              <span>FUSE / 03</span>
+              <h3>时域中值融合</h3>
+              <p>质心、角度、面积和顶点数连续稳定后，再融合最近 10 帧并重新生成最终轮廓。</p>
+            </article>
+            <article>
+              <span>PICK / 04</span>
+              <h3>内部安全抓取点</h3>
+              <p>利用距离变换选择远离边缘的轮廓内部点，并限制在机构可达工作区。</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-shell system" id="system">
+        <div class="section-heading reveal">
+          <div>
+            <span class="section-number">05 / SYSTEM</span>
+            <h2>上位机负责“想清楚”，<br>下位机负责“连续做完”。</h2>
+          </div>
+          <p>
+            上位机一次生成完整搬运路径，并按原子动作上传到 STM32；下位机收到 COMMIT 后连续执行，
+            运行过程通过序号严格对应的事件回报进度。
+          </p>
+        </div>
+
+        <div class="system-map reveal">
+          <article class="system-node camera-node">
+            <span>INPUT</span><b>USB Camera</b><small>/dev/video0 · MJPG · 30 FPS</small>
+          </article>
+          <div class="system-arrow"><i></i><span>FRAME</span></div>
+          <article class="system-node jetson-node">
+            <span>UPPER COMPUTER</span><b>Jetson Nano</b><small>OpenCV · NumPy · Flask</small>
+          </article>
+          <div class="system-arrow"><i></i><span>PZ2 v3</span></div>
+          <article class="system-node stm32-node">
+            <span>LOWER COMPUTER</span><b>STM32</b><small>CH340 · 115200 baud</small>
+          </article>
+          <div class="system-arrow"><i></i><span>CAN / PWM</span></div>
+          <article class="system-node motion-node">
+            <span>ACTUATOR</span><b>XY + Rotate + Gripper</b><small>移动 · 抓取 · 旋转 · 放置</small>
+          </article>
+        </div>
+
+        <div class="system-details">
+          <article class="coordinate-card reveal">
+            <div class="detail-heading"><span>COORDINATE TRANSFORM</span><b>坐标只转换一次</b></div>
+            <div class="coordinate-body">
+              <div class="coordinate-diagram" aria-hidden="true">
+                <span class="origin vision-origin">U,V</span>
+                <span class="axis axis-u">U →</span><span class="axis axis-v">V ↓</span>
+                <span class="origin machine-origin">0</span>
+                <span class="axis axis-x">X ↓</span><span class="axis axis-y">← Y</span>
+                <i class="split"></i>
+              </div>
+              <div class="coordinate-formula">
+                <code>X = V</code>
+                <code>Y = 297 − U</code>
+                <p>视觉使用左上角 U/V；发送动作前转换为蓝色标定框右上角的机械 X/Y。当前回零坐标为 X=23.5、Y=60.0 mm。</p>
+              </div>
+            </div>
+          </article>
+
+          <article class="protocol-card reveal">
+            <div class="detail-heading"><span>PZ2 PROTOCOL / V3</span><b>完整计划，原子执行</b></div>
+            <ol class="protocol-flow">
+              <li><span>01</span><b>HELLO + CAPS</b><small>版本与执行能力握手</small></li>
+              <li><span>02</span><b>ORIGIN + PLAN</b><small>原点、限位与计划规模</small></li>
+              <li><span>03</span><b>ACTION × N</b><small>逐条 ACK 后继续上传</small></li>
+              <li><span>04</span><b>COMMIT</b><small>下位机开始连续执行</small></li>
+              <li><span>05</span><b>ACTION_DONE</b><small>按序号回传真实进度</small></li>
+              <li><span>06</span><b>FINAL PLACE + AUDIO</b><small>最后一片落下即 HDMI 100% 音量播报，随后 DONE</small></li>
+            </ol>
+            <div class="protocol-foot">ACTUATION REQUIRED · KEEPALIVE 400 ms · CRC-16/CCITT-FALSE</div>
+          </article>
+        </div>
+
+        <div class="atomic-strip reveal">
+          <span>每片 8 个原子动作</span>
+          <ol>
+            <li>MOVE X</li><li>MOVE Y</li><li>PICK</li><li>ROTATE</li>
+            <li>MOVE X</li><li>MOVE Y</li><li>PLACE</li><li>ROTATE 0</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="interface-section">
+        <div class="section-shell interface-grid">
+          <div class="interface-copy reveal">
+            <span class="section-number">06 / OPERATOR UI</span>
+            <h2>比赛现场，一眼知道系统正在做什么。</h2>
+            <p>
+              本机浏览器控制台不是简单的“开始按钮”：实时画面叠加 SOURCE / TARGET、碎片编号、抓取点、
+              目标轮廓与搬运路径；右侧同步展示任务模式、状态机、动作序列、串口状态和系统遥测。
+            </p>
+            <ul class="feature-list">
+              <li><i>01</i><span><b>三种任务一键切换</b>固定四片 / 未知纯白 / 扑克牌纹理</span></li>
+              <li><i>02</i><span><b>仅视觉规划预览</b>不发送串口，也能先检查识别与路径</span></li>
+              <li><i>03</i><span><b>动作级实时反馈</b>当前碎片、坐标、旋转角度与执行阶段</span></li>
+              <li><i>04</i><span><b>赛场快捷操作</b>数字键选题，空格启动，Esc 停止</span></li>
+            </ul>
+            <div class="local-note">
+              <span>LOCAL CONTROL ONLY</span>
+              <p>真实控制台仅监听 Jetson 本机 <code>127.0.0.1:8080</code>；本页面用于公开介绍，不连接机械机构。</p>
+            </div>
+          </div>
+
+          <figure class="interface-frame reveal">
+            <img
+              src="./images/puzzle-system-demo-web.jpg"
+              width="1800"
+              height="2813"
+              loading="lazy"
+              alt="多组 Jetson Nano 拼图识别与路径规划实机截图合集"
+            >
+            <figcaption><span>10 SCENES</span><b>2–4 片不同形状的识别与规划结果</b></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section-shell results" id="results">
+        <div class="section-heading reveal">
+          <div>
+            <span class="section-number">07 / ENGINEERING</span>
+            <h2>算法之外，工程必须能在赛场上<br>被启动、被观察、被恢复。</h2>
+          </div>
+          <p>
+            项目同时包含本机服务、桌面快捷方式、systemd 部署、运行记录、相机重连、串口握手、CRC 校验与软限位。
+            120 秒到达时保留提示但继续执行，最终结果由真实机构完成。
+          </p>
+        </div>
+
+        <div class="engineering-grid">
+          <article class="engineering-card reveal">
+            <span>BOOT</span><h3>一键启动</h3>
+            <p>桌面快捷方式打开本机控制台，服务可由 systemd 自动拉起。</p>
+          </article>
+          <article class="engineering-card reveal">
+            <span>CAMERA</span><h3>断流重连</h3>
+            <p>采集与预览共享单一帧源，过期帧检测后自动恢复摄像头。</p>
+          </article>
+          <article class="engineering-card reveal">
+            <span>SERIAL</span><h3>协议可追踪</h3>
+            <p>CRC-16/CCITT-FALSE、ACK、心跳与动作序号让故障能定位。</p>
+          </article>
+          <article class="engineering-card reveal">
+            <span>RECORD</span><h3>任务留痕</h3>
+            <p>保存融合画面、规划结果与运行事件，便于赛后复盘和调参。</p>
+          </article>
+        </div>
+
+        <div class="scoreboard reveal">
+          <div class="score-total">
+            <div><strong>120</strong><span>总分</span></div>
+            <p>四个评分模块覆盖固定拼图、未知几何、纹理拼接与设计报告。</p>
+          </div>
+          <div class="score-lines">
+            <div><span>任务 01 · 搬运 + 固定四片拼接</span><i><b style="--value: 41.67%"></b></i><strong>50</strong></div>
+            <div><span>任务 02 · 未知纯白几何</span><i><b style="--value: 16.67%"></b></i><strong>20</strong></div>
+            <div><span>任务 03 · 扑克牌纹理</span><i><b style="--value: 25%"></b></i><strong>30</strong></div>
+            <div><span>设计报告</span><i><b style="--value: 16.67%"></b></i><strong>20</strong></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="closing-section">
+        <div class="section-shell closing-card reveal">
+          <div>
+            <span class="section-number">OPEN PROJECT / NONCOMMERCIAL</span>
+            <h2>从像素到动作，<br>完整工程已经公开。</h2>
+            <p>
+              查看视觉、几何求解、运动协议、测试与 Jetson 部署文件；项目采用 PolyForm Noncommercial 1.0.0 许可。
+            </p>
+          </div>
+          <div class="closing-actions">
+            <a
+              class="button button-primary"
+              href="https://github.com/ling99LL/2026TI_CUP_E"
+              target="_blank"
+              rel="noreferrer"
+            >打开 GitHub <span>↗</span></a>
+            <a class="button button-secondary" href="./E题_拼图装置.pdf" target="_blank">阅读赛题 PDF <span>↗</span></a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer section-shell">
+      <a class="brand footer-brand" href="#top">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span class="brand-copy"><strong>JETSON PUZZLE</strong><small>VISION → PLAN → MOTION</small></span>
+      </a>
+      <p>2026 TI CUP · E 题拼图装置 · Jetson Nano 上位机</p>
+      <div>
+        <a href="https://github.com/ling99LL/2026TI_CUP_E/blob/main/LICENSE" target="_blank" rel="noreferrer">License</a>
+        <a href="https://github.com/ling99LL/2026TI_CUP_E" target="_blank" rel="noreferrer">Source</a>
+        <a href="#top">Top ↑</a>
+      </div>
+    </footer>
+  </body>
+</html>
