@@ -72,6 +72,7 @@
               <span><b class="legend source"></b>源区域 / SOURCE</span>
               <span><b class="legend target"></b>目标区域 / TARGET</span>
               <span><b class="legend pickup"></b>抓取点 / PICK</span>
+              <span><b class="legend route"></b>运动路径 / PATH</span>
             </div>
             <div class="camera-offline" id="camera-offline" hidden>
               <strong>视觉信号中断</strong>
@@ -167,6 +168,10 @@
             <span>当前任务</span>
             <strong id="selected-task-name">固定四片 · 100 × 60 mm</strong>
           </div>
+          <button class="preview-action" id="preview-button" disabled>
+            <span class="action-icon" aria-hidden="true">⌁</span>
+            <span><strong>规划预览</strong><small>LIVE PATH · NO MOTION · NO SERIAL TX · P</small></span>
+          </button>
           <button class="primary-action" id="start-button" disabled>
             <span class="action-icon" aria-hidden="true">▶</span>
             <span><strong>开始执行</strong><small>START MISSION · SPACE</small></span>
@@ -177,6 +182,8 @@
             </button>
             <button id="reset-button" disabled><span aria-hidden="true">↺</span> 复位</button>
             <button id="background-button" disabled><span aria-hidden="true">◎</span> 采集背景</button>
+            <button id="calibration-button" disabled><span aria-hidden="true">&#9688;</span> 标定纸框</button>
+            <button id="preview-clear-button" disabled><span aria-hidden="true">×</span> 清除预览</button>
           </div>
         </article>
 
@@ -202,10 +209,10 @@
           </ol>
         </article>
 
-        <article class="panel plan-panel">
+        <article class="panel plan-panel" id="plan-panel">
           <div class="plan-heading">
             <div>
-              <h2>动作序列</h2>
+              <h2 id="plan-title">动作序列</h2>
               <p id="plan-size">等待规划</p>
             </div>
             <span id="plan-confidence">CONF —</span>
@@ -239,6 +246,25 @@
       </form>
     </dialog>
 
-    <script src="/assets/app.js" defer></script>
+
+    <dialog id="calibration-dialog">
+      <form method="dialog">
+        <span class="dialog-index">CAL / 02</span>
+        <h2>手动标定纸框</h2>
+        <p>按 <strong>左上 &#8594; 右上 &#8594; 右下 &#8594; 左下</strong> 顺序点击 A4 纸四角。<br>
+          右键点击可撤销上一个点。</p>
+        <div class="calibration-stage">
+          <canvas id="calibration-canvas"></canvas>
+        </div>
+        <div class="calibration-points" id="calibration-points"></div>
+        <div class="dialog-actions">
+          <button value="cancel">取消</button>
+          <button id="calibration-clear-btn" type="button">清除标定</button>
+          <button value="confirm" class="confirm" id="calibration-submit" disabled>确认标定</button>
+        </div>
+      </form>
+    </dialog>
+
+<script src="/assets/app.js" defer></script>
   </body>
 </html>

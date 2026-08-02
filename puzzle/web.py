@@ -122,6 +122,38 @@ def create_web_app(controller, config):
         )
         return jsonify({"ok": ok, "message": message}), (200 if ok else 409)
 
+    @application.route("/api/v1/plans/preview", methods=["POST"])
+    def request_plan_preview():
+        payload = _json_payload()
+        ok, message, preview_id = controller.request_plan_preview(
+            payload.get("mode")
+        )
+        return (
+            jsonify(
+                {
+                    "ok": ok,
+                    "message": message,
+                    "preview_id": preview_id,
+                    "no_serial_tx": True,
+                }
+            ),
+            202 if ok else 409,
+        )
+
+    @application.route("/api/v1/plans/preview/clear", methods=["POST"])
+    def clear_plan_preview():
+        ok, message = controller.clear_plan_preview()
+        return (
+            jsonify(
+                {
+                    "ok": ok,
+                    "message": message,
+                    "no_serial_tx": True,
+                }
+            ),
+            200 if ok else 409,
+        )
+
     @application.route("/api/v1/reset", methods=["POST"])
     def reset():
         ok, message = controller.reset()
@@ -130,6 +162,27 @@ def create_web_app(controller, config):
     @application.route("/api/v1/calibration/background", methods=["POST"])
     def capture_background():
         ok, message = controller.capture_background()
+        return jsonify({"ok": ok, "message": message}), (200 if ok else 409)
+
+    @application.route("/api/v1/calibration/snapshot")
+    def calibration_snapshot():
+        image = controller.calibration_snapshot()
+        if image is None:
+            return jsonify({"ok": False, "message": "摄像头未就绪"}), 503
+        return Response(image, mimetype="image/jpeg")
+
+    @application.route("/api/v1/calibration/paper", methods=["POST"])
+    def set_paper_corners():
+        payload = _json_payload()
+        corners = payload.get("corners") or payload.get("corners_px")
+        if not corners or len(corners) != 4:
+            return jsonify({"ok": False, "message": "需要 4 个角点"}), 400
+        ok, message = controller.set_paper_corners(corners)
+        return jsonify({"ok": ok, "message": message}), (200 if ok else 409)
+
+    @application.route("/api/v1/calibration/paper/clear", methods=["POST"])
+    def clear_paper_corners():
+        ok, message = controller.clear_paper_corners()
         return jsonify({"ok": ok, "message": message}), (200 if ok else 409)
 
     @application.route("/api/v1/events")

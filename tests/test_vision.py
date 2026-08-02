@@ -1,8 +1,12 @@
+import itertools
+import pathlib
 import unittest
 
 import cv2
 import numpy as np
+import yaml
 
+from puzzle.geometry import interior_pick_point, polygon_area, polygon_centroid
 from puzzle.vision import VisionPipeline
 
 
@@ -34,6 +38,7 @@ class PaperOrientationTests(unittest.TestCase):
             "polygon_epsilon_ratio": 0.018,
             "min_vertices": 3,
             "max_vertices": 8,
+            "pick_workspace_margin_mm": 0.5,
         }
         pipeline.paper_config = {
             "short_mm": 210.0,
@@ -41,6 +46,13 @@ class PaperOrientationTests(unittest.TestCase):
             "orientation": orientation,
         }
         pipeline.fixed_config = {"expected_pieces": 4}
+        pipeline.motion_config = {
+            "paper_long_mm": 297.0,
+            "home_x": 23.5,
+            "home_y": 60.0,
+            "x_max": 179.0,
+            "y_max": 297.0,
+        }
         return pipeline
 
     @staticmethod
@@ -90,6 +102,46 @@ class PaperOrientationTests(unittest.TestCase):
         self.assertLess(source_center_x, target_center_x)
         self.assertGreater(regions["goal_center_mm"][0], 148.5)
 
+    def test_pick_point_is_constrained_to_machine_workspace(self):
+        pipeline = self.make_pipeline("landscape")
+        paper = {
+            "width_mm": 297.0,
+            "height_mm": 210.0,
+            "mm_to_pixel": np.eye(3, dtype=np.float32),
+        }
+        frame_shape = (210, 297, 3)
+        contour = np.asarray(
+            [[[50, 12]], [[80, 12]], [[80, 30]], [[50, 30]]],
+            dtype=np.int32,
+        )
+        allowed = pipeline._pick_workspace_mask(frame_shape, paper)
+        pick, clearance = interior_pick_point(contour, frame_shape, allowed)
+
+        self.assertIsNotNone(pick)
+        self.assertGreaterEqual(pick[1], 24)
+        self.assertLessEqual(pick[1], 178)
+        self.assertLessEqual(pick[0], 236)
+        self.assertGreater(clearance, 0.0)
+        self.assertGreaterEqual(cv2.pointPolygonTest(contour, pick, False), 0.0)
+
+    def test_fully_unreachable_piece_has_no_pick_point(self):
+        pipeline = self.make_pipeline("landscape")
+        paper = {
+            "width_mm": 297.0,
+            "height_mm": 210.0,
+            "mm_to_pixel": np.eye(3, dtype=np.float32),
+        }
+        frame_shape = (210, 297, 3)
+        contour = np.asarray(
+            [[[50, 5]], [[80, 5]], [[80, 20]], [[50, 20]]],
+            dtype=np.int32,
+        )
+        allowed = pipeline._pick_workspace_mask(frame_shape, paper)
+        pick, clearance = interior_pick_point(contour, frame_shape, allowed)
+
+        self.assertIsNone(pick)
+        self.assertEqual(clearance, 0.0)
+
     def test_source_region_can_expand_to_paper_and_split_edges(self):
         pipeline = self.make_pipeline("landscape")
         pipeline.paper_config.update(
@@ -100,6 +152,7 @@ class PaperOrientationTests(unittest.TestCase):
                 "source_outer_margin_mm": 2.0,
                 "source_split_margin_mm": 1.5,
                 "goal_split_margin_mm": 1.5,
+                "goal_margin_mm": 12.0,
             }
         )
         paper = pipeline._detect_paper(self.make_frame(396, 280))
@@ -109,6 +162,245 @@ class PaperOrientationTests(unittest.TestCase):
         self.assertAlmostEqual(regions["goal_mm"][0][0], 150.0)
         self.assertAlmostEqual(regions["source_mm"][0][1], 2.0)
         self.assertAlmostEqual(regions["source_mm"][2][1], 208.0)
+        self.assertAlmostEqual(regions["goal_center_mm"][0], 219.7875)
+        self.assertAlmostEqual(regions["goal_center_mm"][1], 105.0)
+        self.assertEqual(
+            regions["goal_safe_mm"],
+            [
+                (162.0, 17.25),
+                (277.575, 17.25),
+                (277.575, 192.75),
+                (162.0, 192.75),
+            ],
+        )
+
+    def test_project_configuration_defaults_to_left_source(self):
+        config_path = pathlib.Path(__file__).resolve().parents[1] / "config.yaml"
+        with config_path.open("r", encoding="utf-8") as handle:
+            config = yaml.safe_load(handle)
+        self.assertEqual(config["paper"]["source_region"], "left")
+        self.assertEqual(config["vision"]["paper_color_mode"], "black")
+        self.assertEqual(config["vision"]["paper_black_max"], 105)
+        self.assertEqual(
+            config["vision"]["paper_lock_min_color_coverage"],
+            0.62,
+        )
+        self.assertEqual(config["vision"]["paper_min_color_coverage"], 0.7)
+        self.assertEqual(
+            config["vision"]["piece_segmentation_mode"],
+            "non_paper_color",
+        )
+
+    def test_manual_quad_order_is_independent_of_click_order(self):
+        pipeline = self.make_pipeline("landscape")
+        expected = np.asarray(
+            [(282, 130), (678, 130), (678, 410), (282, 410)],
+            dtype=np.float32,
+        )
+        for permutation in itertools.permutations(expected.tolist()):
+            ordered = pipeline.order_paper_quad(permutation)
+            self.assertIsNotNone(ordered)
+            self.assertTrue(np.allclose(ordered, expected))
+
+    def test_manual_quad_requires_live_black_a4(self):
+        pipeline = self.make_pipeline("landscape")
+        frame = self.make_frame(396, 280)
+        quad = np.asarray(
+            [(282, 130), (678, 130), (678, 410), (282, 410)],
+            dtype=np.float32,
+        )
+        valid, _, metrics = pipeline.validate_manual_paper_quad(frame, quad)
+        self.assertTrue(valid)
+        self.assertGreater(metrics["color_coverage"], 0.95)
+
+        white = np.full_like(frame, 235)
+        valid, message, _ = pipeline.validate_manual_paper_quad(white, quad)
+        self.assertFalse(valid)
+        self.assertIn("黑色覆盖率", message)
+
+        outside = quad.copy()
+        outside[0][0] = -1.0
+        valid, message, _ = pipeline.validate_manual_paper_quad(frame, outside)
+        self.assertFalse(valid)
+        self.assertIn("超出", message)
+
+    def test_blue_paper_supports_white_and_black_piece_masks(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.vision_config.update(
+            {
+                "paper_color_mode": "blue",
+                "paper_blue_h_min": 80,
+                "paper_blue_h_max": 115,
+                "paper_blue_s_min": 50,
+                "paper_blue_v_min": 60,
+                "paper_lock_min_color_coverage": 0.55,
+                "paper_min_color_coverage": 0.62,
+                "piece_segmentation_mode": "non_paper_color",
+                "piece_reject_boundary_components": True,
+                "piece_boundary_reject_width_px": 2,
+            }
+        )
+        pipeline.paper_config.update(
+            {
+                "source_region": "left",
+                "split_fraction": 0.5,
+                "inner_margin_fraction": 0.025,
+            }
+        )
+        frame = np.full((540, 960, 3), 225, dtype=np.uint8)
+        cv2.rectangle(frame, (282, 130), (678, 410), (190, 150, 90), -1)
+        blue_cast_white = cv2.cvtColor(
+            np.asarray([[[100, 42, 225]]], dtype=np.uint8),
+            cv2.COLOR_HSV2BGR,
+        )[0][0]
+        cv2.rectangle(
+            frame,
+            (320, 175),
+            (370, 225),
+            tuple(int(value) for value in blue_cast_white),
+            -1,
+        )
+        cv2.rectangle(frame, (400, 285), (450, 335), (15, 15, 15), -1)
+
+        paper = pipeline._detect_paper(frame)
+        self.assertIsNotNone(paper)
+        regions = pipeline._regions(paper)
+        mask = pipeline._piece_mask(frame, paper, regions)
+        self.assertEqual(int(mask[200, 345]), 255)
+        self.assertEqual(int(mask[310, 425]), 255)
+        self.assertEqual(int(mask[250, 385]), 0)
+        detections, _ = pipeline._detect_pieces(
+            frame,
+            paper,
+            regions,
+            "fixed",
+        )
+        self.assertEqual(len(detections), 2)
+
+        valid, _, metrics = pipeline.validate_manual_paper_quad(
+            frame,
+            paper["quad"],
+        )
+        self.assertTrue(valid)
+        self.assertGreater(metrics["color_coverage"], 0.85)
+        no_blue = np.full_like(frame, 225)
+        valid, message, _ = pipeline.validate_manual_paper_quad(
+            no_blue,
+            paper["quad"],
+        )
+        self.assertFalse(valid)
+        self.assertIn("蓝色覆盖率", message)
+
+        for brightness in (0.45, 1.30):
+            adjusted = np.clip(
+                frame.astype(np.float32) * brightness,
+                0,
+                255,
+            ).astype(np.uint8)
+            adjusted_detections, _ = pipeline._detect_pieces(
+                adjusted,
+                paper,
+                regions,
+                "fixed",
+            )
+            self.assertEqual(len(adjusted_detections), 2)
+            self.assertGreater(
+                pipeline._paper_color_coverage(adjusted, paper["quad"]),
+                0.85,
+            )
+
+    def test_target_safety_accepts_supported_rotated_rectangles(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.paper_config.update(
+            {
+                "source_region": "left",
+                "split_fraction": 0.5,
+                "inner_margin_fraction": 0.025,
+                "source_outer_margin_mm": 2.0,
+                "source_split_margin_mm": 1.5,
+                "goal_split_margin_mm": 1.5,
+                "goal_margin_mm": 12.0,
+            }
+        )
+        paper = {
+            "width_mm": 297.0,
+            "height_mm": 210.0,
+            "mm_to_pixel": np.eye(3, dtype=np.float32),
+        }
+        regions = pipeline._regions(paper)
+        center_x, center_y = regions["goal_center_mm"]
+        for width, height in ((60.0, 100.0), (90.0, 120.0)):
+            points = [
+                (center_x - width / 2.0, center_y - height / 2.0),
+                (center_x + width / 2.0, center_y - height / 2.0),
+                (center_x + width / 2.0, center_y + height / 2.0),
+                (center_x - width / 2.0, center_y + height / 2.0),
+            ]
+            plan = {
+                "pieces": [{"piece_id": 1, "target_points_mm": points}],
+                "steps": [
+                    {
+                        "order": 1,
+                        "piece_id": 1,
+                        "target_mm": [center_x, center_y],
+                    }
+                ],
+            }
+            valid, message, bounds = pipeline._validate_target_layout(
+                plan,
+                paper,
+                regions,
+            )
+            self.assertTrue(valid, message)
+            self.assertEqual(bounds, [162.0, 17.25, 277.575, 192.75])
+
+    def test_target_safety_rejects_outline_and_pick_violations(self):
+        pipeline = self.make_pipeline("landscape")
+        pipeline.paper_config.update(
+            {
+                "source_region": "left",
+                "split_fraction": 0.5,
+                "inner_margin_fraction": 0.025,
+                "source_outer_margin_mm": 2.0,
+                "source_split_margin_mm": 1.5,
+                "goal_split_margin_mm": 1.5,
+                "goal_margin_mm": 12.0,
+            }
+        )
+        paper = {
+            "width_mm": 297.0,
+            "height_mm": 210.0,
+            "mm_to_pixel": np.eye(3, dtype=np.float32),
+        }
+        regions = pipeline._regions(paper)
+        points = [(180, 70), (230, 70), (230, 140), (180, 140)]
+        plan = {
+            "pieces": [{"piece_id": 1, "target_points_mm": points}],
+            "steps": [{"order": 1, "piece_id": 1, "target_mm": [205, 105]}],
+        }
+        valid, _, _ = pipeline._validate_target_layout(plan, paper, regions)
+        self.assertTrue(valid)
+
+        plan["pieces"][0]["target_points_mm"][0] = (161.99, 70)
+        valid, message, _ = pipeline._validate_target_layout(plan, paper, regions)
+        self.assertFalse(valid)
+        self.assertIn("目标轮廓", message)
+
+        plan["pieces"][0]["target_points_mm"] = [
+            (180, 70),
+            (230, 70),
+            (230, 140),
+            (180, 140),
+        ]
+        plan["steps"][0]["target_mm"] = [170, 105]
+        valid, message, _ = pipeline._validate_target_layout(plan, paper, regions)
+        self.assertFalse(valid)
+        self.assertIn("目标碎片轮廓", message)
+
+        plan["steps"][0]["target_mm"] = [float("nan"), 105]
+        valid, message, _ = pipeline._validate_target_layout(plan, paper, regions)
+        self.assertFalse(valid)
+        self.assertIn("坐标无效", message)
 
     def test_locked_paper_ignores_attached_external_black_object(self):
         pipeline = self.make_pipeline("landscape")
@@ -310,6 +602,113 @@ class PaperOrientationTests(unittest.TestCase):
             1,
         )
         self.assertFalse(blank["passed"])
+
+
+class FixedTargetGapTests(unittest.TestCase):
+    @staticmethod
+    def make_pipeline(gap_mm):
+        config_path = pathlib.Path(__file__).resolve().parents[1] / "config.yaml"
+        with config_path.open("r", encoding="utf-8") as handle:
+            config = yaml.safe_load(handle)
+        pipeline = VisionPipeline.__new__(VisionPipeline)
+        pipeline.fixed_config = dict(config["fixed_task"])
+        pipeline.fixed_config["target_rotation_degrees"] = 0.0
+        pipeline.fixed_config["target_piece_gap_mm"] = gap_mm
+        pipeline.fixed_config["target_center_offset_u_mm"] = 0.0
+        pipeline.fixed_config["target_center_offset_v_mm"] = 0.0
+        return pipeline
+
+    @staticmethod
+    def make_detections(pipeline):
+        detections = []
+        for index, template in enumerate(pipeline.fixed_config["templates"]):
+            points = [
+                (
+                    float(point[0]) + 180.0 + index * 7.0,
+                    float(point[1]) + 120.0 + index * 5.0,
+                )
+                for point in template["vertices"]
+            ]
+            detections.append(
+                {
+                    "points_mm": points,
+                    "center_mm": polygon_centroid(points),
+                    "area_mm2": abs(polygon_area(points)),
+                }
+            )
+        return detections
+
+    def make_plan(self, gap_mm):
+        pipeline = self.make_pipeline(gap_mm)
+        plan = pipeline._fixed_plan(
+            self.make_detections(pipeline),
+            {"goal_center_mm": (220.0, 105.0)},
+        )
+        return pipeline, plan
+
+    def test_one_mm_gap_preserves_shapes_and_opens_all_five_seams(self):
+        _, closed = self.make_plan(0.0)
+        _, opened = self.make_plan(1.0)
+        self.assertIsNotNone(closed)
+        self.assertIsNotNone(opened)
+        self.assertEqual(opened["piece_gap_mm"], 1.0)
+
+        closed_by_id = {piece["piece_id"]: piece for piece in closed["pieces"]}
+        opened_by_id = {piece["piece_id"]: piece for piece in opened["pieces"]}
+        shifts = {}
+        for piece_id in (1, 2, 3, 4):
+            closed_piece = closed_by_id[piece_id]
+            opened_piece = opened_by_id[piece_id]
+            self.assertAlmostEqual(
+                abs(polygon_area(closed_piece["target_points_mm"])),
+                abs(polygon_area(opened_piece["target_points_mm"])),
+                places=6,
+            )
+            shifts[piece_id] = (
+                opened_piece["target_center_mm"][0]
+                - closed_piece["target_center_mm"][0],
+                opened_piece["target_center_mm"][1]
+                - closed_piece["target_center_mm"][1],
+            )
+
+        seam_constraints = [
+            (1, 2, (8.0, 36.0)),
+            (2, 3, (-12.0, 76.0)),
+            (1, 4, (0.6, -0.8)),
+            (2, 4, (0.6, -0.8)),
+            (3, 4, (0.6, -0.8)),
+        ]
+        for first, second, normal in seam_constraints:
+            length = (normal[0] ** 2 + normal[1] ** 2) ** 0.5
+            unit = (normal[0] / length, normal[1] / length)
+            relative = (
+                shifts[second][0] - shifts[first][0],
+                shifts[second][1] - shifts[first][1],
+            )
+            clearance = relative[0] * unit[0] + relative[1] * unit[1]
+            self.assertAlmostEqual(clearance, 1.0, places=5)
+
+        all_points = [
+            point
+            for piece in opened["pieces"]
+            for point in piece["target_points_mm"]
+        ]
+        self.assertAlmostEqual(
+            (min(point[0] for point in all_points) + max(point[0] for point in all_points))
+            * 0.5,
+            220.0,
+            places=5,
+        )
+        self.assertAlmostEqual(
+            (min(point[1] for point in all_points) + max(point[1] for point in all_points))
+            * 0.5,
+            105.0,
+            places=5,
+        )
+
+    def test_invalid_fixed_gap_is_rejected(self):
+        _, plan = self.make_plan(-1.0)
+        self.assertIsNone(plan)
 
 
 if __name__ == "__main__":

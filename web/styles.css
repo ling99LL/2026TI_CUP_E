@@ -412,6 +412,12 @@ button:focus-visible {
 .legend.source { background: var(--amber); }
 .legend.target { background: var(--green); }
 .legend.pickup { background: #fff06a; }
+.legend.route {
+  width: 15px;
+  height: 2px;
+  border-radius: 0;
+  background: var(--cyan);
+}
 
 .scan-line {
   position: absolute;
@@ -770,6 +776,52 @@ button:focus-visible {
   transition: filter 0.18s ease, transform 0.18s ease;
 }
 
+.preview-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 48px;
+  margin-bottom: 7px;
+  border: 1px solid rgba(93, 187, 212, 0.72);
+  border-radius: 0;
+  background: rgba(37, 104, 123, 0.14);
+  color: #9be8f6;
+  cursor: pointer;
+  box-shadow: inset 3px 0 var(--cyan);
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.preview-action:hover:not(:disabled) {
+  border-color: #9be8f6;
+  background: rgba(55, 150, 177, 0.23);
+}
+
+.preview-action:disabled {
+  border-color: #343d39;
+  background: #151b19;
+  color: #61716c;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.preview-action > span:last-child {
+  display: grid;
+  gap: 1px;
+  text-align: left;
+}
+
+.preview-action strong {
+  font-size: 13px;
+}
+
+.preview-action small {
+  font-family: var(--font-mono);
+  font-size: 7px;
+  letter-spacing: 0.08em;
+}
+
 .primary-action:hover:not(:disabled) {
   filter: brightness(1.06);
   transform: translateY(-1px);
@@ -837,6 +889,19 @@ button:focus-visible {
 .secondary-actions .danger-action {
   border-color: rgba(245, 109, 100, 0.34);
   color: #f38a82;
+}
+
+.secondary-actions #preview-clear-button {
+  border-color: rgba(93, 187, 212, 0.30);
+  color: #85cfe2;
+}
+
+.plan-panel.preview-active .plan-heading {
+  box-shadow: inset 3px 0 var(--cyan);
+}
+
+.plan-panel.preview-active .plan-heading > span {
+  color: #9be8f6;
 }
 
 .state-panel {
@@ -1179,6 +1244,44 @@ dialog p {
   border-color: var(--amber);
   background: var(--amber);
   color: #21180d;
+}
+
+
+
+/* ---- calibration dialog ---- */
+#calibration-dialog {
+  width: min(1000px, calc(100vw - 48px));
+  max-height: calc(100vh - 64px);
+}
+
+#calibration-dialog form {
+  padding: 20px 24px;
+}
+
+.calibration-stage {
+  margin: 14px 0;
+  max-height: calc(100vh - 280px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: #080a09;
+}
+
+#calibration-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+
+#calibration-points {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 10px;
+  background: #0c0f0e;
+  border: 1px solid var(--line);
+  font-size: 13px;
 }
 
 @keyframes pulse {
