@@ -4205,3 +4205,770 @@ img {
     width: 100%;
   }
 }
+
+/* Detailed algorithm documentation */
+.algorithm-foundation {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: -24px 0 24px;
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.algorithm-foundation article {
+  display: flex;
+  flex-direction: column;
+  min-height: 246px;
+  padding: 25px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: rgba(17, 24, 21, 0.62);
+}
+
+.algorithm-foundation article > span,
+.deep-dive-head > span,
+.algorithm-note > span {
+  color: var(--amber);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.algorithm-foundation h3 {
+  margin: 36px 0 10px;
+  font-size: 20px;
+  letter-spacing: -0.025em;
+}
+
+.algorithm-foundation p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.algorithm-foundation code {
+  display: block;
+  margin-top: auto;
+  padding-top: 19px;
+  color: var(--cyan);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.algorithm-deep-dive {
+  grid-column: 1 / -1;
+  padding: clamp(42px, 5.5vw, 76px);
+  border-top: 1px solid var(--line);
+  background: #0e1411;
+}
+
+.deep-dive-head {
+  display: grid;
+  grid-template-columns: 0.42fr minmax(360px, 1fr) minmax(340px, 0.82fr);
+  align-items: end;
+  gap: clamp(30px, 5vw, 72px);
+  margin-bottom: 38px;
+}
+
+.deep-dive-head h4 {
+  margin: 0;
+  font-size: clamp(27px, 2.7vw, 42px);
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+
+.deep-dive-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.deep-dive-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.algorithm-note {
+  min-width: 0;
+  min-height: 272px;
+  padding: 27px;
+  border: 1px solid var(--line);
+  background: rgba(17, 24, 21, 0.78);
+}
+
+.algorithm-note-wide {
+  grid-column: 1 / -1;
+  min-height: 0;
+}
+
+.algorithm-note h5 {
+  margin: 30px 0 11px;
+  color: var(--text);
+  font-size: 21px;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+
+.algorithm-note p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.algorithm-formula {
+  margin-top: 22px;
+  padding: 14px 16px;
+  overflow-x: auto;
+  border-left: 2px solid var(--cyan);
+  background: rgba(8, 11, 10, 0.74);
+  color: #c8d4ce;
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1.75;
+  white-space: nowrap;
+}
+
+.formula-multiline {
+  white-space: normal;
+}
+
+.threshold-list {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin: 21px 0 0;
+}
+
+.threshold-list div {
+  padding: 12px;
+  border: 1px solid var(--line-soft);
+}
+
+.threshold-list dt,
+.threshold-list dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.threshold-list dt {
+  color: var(--dim);
+}
+
+.threshold-list dd {
+  margin-top: 5px;
+  color: var(--green);
+}
+
+.score-glossary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 12px 0 0;
+  padding: 1px;
+  background: var(--line-soft);
+}
+
+.score-glossary div {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 10px;
+  padding: 11px 12px;
+  background: var(--bg-soft);
+}
+
+.score-glossary dt,
+.score-glossary dd {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.score-glossary dt {
+  color: var(--amber);
+  font-family: var(--mono);
+}
+
+.score-glossary dd {
+  color: var(--dim);
+}
+
+.search-limits {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 7px;
+  margin: 22px 0;
+}
+
+.search-limits div {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  background: rgba(8, 11, 10, 0.34);
+}
+
+.search-limits b,
+.search-limits span {
+  display: block;
+}
+
+.search-limits b {
+  color: var(--amber);
+  font-family: var(--mono);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.search-limits span {
+  margin-top: 4px;
+  color: var(--dim);
+  font-size: 12px;
+}
+
+.algorithm-code {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 27px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-left: 2px solid var(--green);
+  background: #080b0a;
+  color: #c7d2cc;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.8;
+  tab-size: 4;
+  white-space: pre;
+}
+
+.algorithm-code code {
+  font: inherit;
+}
+
+/* Whole-site readability pass. Text scale and component geometry move together. */
+:root {
+  --readable-micro: 11px;
+  --readable-small: 13px;
+  --readable-copy: 15px;
+}
+
+body {
+  font-size: 17px;
+}
+
+small {
+  font-size: var(--readable-micro) !important;
+  line-height: 1.5;
+}
+
+.site-header {
+  min-height: 82px;
+}
+
+.brand-copy strong {
+  font-size: 14px;
+}
+
+.primary-nav {
+  gap: 38px;
+  font-size: 12px;
+}
+
+.header-github {
+  min-height: 40px;
+  padding-inline: 16px;
+  font-size: 11px;
+}
+
+.kicker,
+.section-number,
+.card-index,
+.pipe-index,
+.algo-label,
+.approach-callout > span,
+.detail-heading span,
+.engineering-card > span,
+.hero-notes,
+.hero-stage-index span,
+.hero-stage-index small,
+.operator-card-index,
+.operator-card-index small {
+  font-size: var(--readable-micro);
+  letter-spacing: 0.07em;
+}
+
+.hero-lead {
+  font-size: 17px;
+  line-height: 1.9;
+}
+
+.button {
+  min-height: 56px;
+  padding-inline: 20px;
+  font-size: 14px;
+}
+
+.hero-notes {
+  gap: 14px 22px;
+  margin-top: 30px;
+}
+
+.hero-stage {
+  min-height: 366px;
+  padding: 31px 28px 94px;
+}
+
+.hero-stage > p {
+  max-width: 290px;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.stage-signal {
+  right: 28px;
+  bottom: 30px;
+  left: 28px;
+}
+
+.stage-signal-plan,
+.stage-signal-motion {
+  font-size: var(--readable-micro);
+}
+
+.stage-signal-plan span {
+  padding: 8px;
+}
+
+.hero-manifest {
+  font-size: var(--readable-micro);
+  letter-spacing: 0.06em;
+}
+
+.hero-manifest p {
+  padding: 20px 24px;
+}
+
+.spec-track article {
+  min-height: 116px;
+  padding: 24px;
+}
+
+.spec-track span {
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.section-heading > p,
+.vision-copy > p,
+.operator-heading > p,
+.closing-card p {
+  font-size: 16px;
+  line-height: 1.9;
+}
+
+.challenge-card {
+  min-height: 290px;
+  padding: 29px;
+}
+
+.challenge-card p,
+.approach-callout p {
+  font-size: var(--readable-copy);
+}
+
+.challenge-card:not(.wide) h3 {
+  margin-top: 124px;
+}
+
+.paper-half > span {
+  font-size: 12px;
+}
+
+.pipeline li {
+  min-height: 255px;
+  padding: 25px 19px;
+}
+
+.pipeline small {
+  font-size: 12px !important;
+}
+
+.pipeline i {
+  font-size: var(--readable-micro);
+  line-height: 1.5;
+}
+
+.approach-callout {
+  grid-template-columns: 210px 1fr;
+  padding: 29px 32px;
+}
+
+.algorithm-tabs {
+  min-width: 0;
+}
+
+.algorithm-tab {
+  min-height: 88px;
+  padding: 0 27px;
+}
+
+.algorithm-tab > span {
+  font-size: var(--readable-micro);
+}
+
+.algorithm-tab b {
+  font-size: 17px;
+}
+
+.algorithm-panel {
+  min-height: 680px;
+}
+
+.algo-copy > p {
+  font-size: var(--readable-copy);
+}
+
+.algo-steps li {
+  grid-template-columns: 132px 1fr;
+  gap: 21px;
+  padding: 18px 0;
+}
+
+.algo-steps b {
+  font-size: 14px;
+}
+
+.algo-steps span {
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.algo-specs span {
+  padding: 8px 11px;
+  font-size: var(--readable-micro);
+}
+
+.equation small,
+.visual-caption,
+.search-tree span,
+.seam-line span {
+  font-size: var(--readable-micro) !important;
+}
+
+.visual-caption {
+  line-height: 1.6;
+  text-align: center;
+}
+
+.search-score {
+  padding: 13px 15px;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.score-formula {
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.vision-numbers span,
+.coordinate-formula p,
+.protocol-flow small,
+.score-total span,
+.score-lines span {
+  font-size: 13px;
+}
+
+.vision-stack article {
+  min-height: 258px;
+  padding: 30px;
+}
+
+.vision-stack article > span,
+.system-node > span,
+.system-arrow span,
+.protocol-foot,
+.atomic-strip li,
+.engineering-card > span {
+  font-size: var(--readable-micro);
+}
+
+.vision-stack p,
+.engineering-card p {
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.system-node {
+  min-height: 184px;
+  padding: 25px;
+}
+
+.system-node small {
+  font-size: 12px !important;
+}
+
+.detail-heading {
+  min-height: 70px;
+  padding-inline: 25px;
+}
+
+.detail-heading b {
+  font-size: 14px;
+}
+
+.origin,
+.axis {
+  font-size: 11px;
+}
+
+.protocol-flow li {
+  grid-template-columns: 42px minmax(150px, 0.75fr) 1fr;
+  gap: 16px;
+  min-height: 57px;
+}
+
+.protocol-flow span,
+.protocol-flow b {
+  font-size: 12px;
+}
+
+.protocol-foot {
+  padding: 12px 14px;
+  line-height: 1.55;
+}
+
+.atomic-strip {
+  grid-template-columns: 190px 1fr;
+  padding: 20px 24px;
+}
+
+.atomic-strip > span {
+  font-size: 14px;
+}
+
+.atomic-strip li {
+  padding: 11px 8px;
+}
+
+.operator-card {
+  min-height: 382px;
+  padding: 32px;
+}
+
+.operator-card > p {
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.operator-legend li {
+  grid-template-columns: 12px 82px 1fr;
+  min-height: 52px;
+  font-size: 11px;
+}
+
+.operator-legend span,
+.operator-legend b,
+.mission-list span,
+.mission-list small,
+.operator-state-flow li,
+.operator-state-flow small,
+.preview-actions li,
+.operator-local > div > span,
+.operator-local li,
+.operator-local kbd {
+  font-size: var(--readable-micro) !important;
+}
+
+.operator-legend b {
+  font-size: 12px !important;
+}
+
+.mission-list li {
+  min-height: 59px;
+}
+
+.mission-list b {
+  font-size: 14px;
+}
+
+.operator-state-flow li {
+  line-height: 1.5;
+}
+
+.operator-state-flow small {
+  font-size: 12px !important;
+}
+
+.operator-card-preview strong {
+  font-size: 12px;
+}
+
+.preview-actions li {
+  min-height: 48px;
+  padding: 11px;
+  line-height: 1.5;
+}
+
+.operator-local {
+  min-height: 112px;
+  padding: 24px 28px;
+}
+
+.operator-local p {
+  font-size: 13px;
+}
+
+.operator-local kbd {
+  min-width: 32px;
+  padding: 6px 8px;
+}
+
+.engineering-card {
+  min-height: 255px;
+  padding: 28px;
+}
+
+.site-footer {
+  min-height: 148px;
+}
+
+.site-footer > p,
+.site-footer > div {
+  font-size: var(--readable-micro);
+  line-height: 1.65;
+}
+
+@media (max-width: 1180px) {
+  .algorithm-foundation {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .deep-dive-head {
+    grid-template-columns: 0.36fr 1fr;
+  }
+
+  .deep-dive-head p {
+    grid-column: 1 / -1;
+    max-width: 860px;
+  }
+
+  .search-limits {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .atomic-strip {
+    grid-template-columns: 1fr;
+  }
+
+  .atomic-strip ol {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+@media (max-width: 920px) {
+  .site-header {
+    min-height: 74px;
+  }
+
+  .primary-nav {
+    top: 74px;
+  }
+
+  .algorithm-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .algorithm-deep-dive {
+    grid-column: 1;
+  }
+
+  .deep-dive-head,
+  .deep-dive-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .deep-dive-head p,
+  .algorithm-note-wide,
+  .algorithm-code {
+    grid-column: 1;
+  }
+
+  .operator-card {
+    min-height: 410px;
+  }
+}
+
+@media (max-width: 650px) {
+  body {
+    font-size: 16px;
+  }
+
+  .algorithm-foundation {
+    grid-template-columns: 1fr;
+    margin-top: 0;
+  }
+
+  .algorithm-foundation article {
+    min-height: 230px;
+  }
+
+  .algorithm-deep-dive {
+    padding: 34px 22px;
+  }
+
+  .deep-dive-head {
+    margin-bottom: 28px;
+  }
+
+  .algorithm-note {
+    min-height: 0;
+    padding: 23px;
+  }
+
+  .algorithm-formula {
+    font-size: 12px;
+  }
+
+  .threshold-list,
+  .search-limits,
+  .score-glossary {
+    grid-template-columns: 1fr;
+  }
+
+  .algorithm-code {
+    padding: 21px;
+    font-size: 12px;
+  }
+
+  .hero-stage,
+  .hero-stage:nth-child(2) {
+    min-height: 330px;
+  }
+
+  .spec-track article {
+    min-height: 116px;
+  }
+
+  .approach-callout {
+    grid-template-columns: 1fr;
+  }
+
+  .algorithm-tab {
+    min-height: 72px;
+  }
+
+  .operator-card {
+    min-height: 0;
+  }
+
+  .atomic-strip ol {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

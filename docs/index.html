@@ -293,6 +293,33 @@
           </p>
         </div>
 
+        <div class="algorithm-foundation reveal" role="group" aria-label="三类算法共用的视觉基础">
+          <article>
+            <span>BASE / 01</span>
+            <h3>像素先变成毫米</h3>
+            <p>手动点击 A4 四角后建立单应矩阵，所有轮廓、质心、边长与目标点统一进入纸面坐标系。</p>
+            <code>p<sub>mm</sub> ∼ H · p<sub>px</sub></code>
+          </article>
+          <article>
+            <span>BASE / 02</span>
+            <h3>先判稳，再求解</h3>
+            <p>连续帧逐块比较质心、面积、抓取点、顶点数；固定题还额外比较主方向，任一项越界就重新计数。</p>
+            <code>Δc≤1 mm · ΔA≤6.5% · Δp<sub>pick</sub>≤3 mm · Δθ≤2°</code>
+          </article>
+          <article>
+            <span>BASE / 03</span>
+            <h3>融合的是画面，不是结果</h3>
+            <p>稳定后对最近 10 帧图像与纸框四角分别取时域中值，再从融合帧重新分割、提取轮廓并规划。</p>
+            <code>Ī(x,y)=median{I₁… I₁₀}</code>
+          </article>
+          <article>
+            <span>BASE / 04</span>
+            <h3>抓取点必须远离边缘</h3>
+            <p>在碎片内部执行距离变换，并与机械可达掩膜求交，选择到轮廓距离最大的安全点。</p>
+            <code>p* = arg max D<sub>inside</sub>(p)</code>
+          </article>
+        </div>
+
         <div class="algorithm-lab reveal">
           <div class="algorithm-tabs" role="tablist" aria-label="选择算法任务">
             <button
@@ -370,6 +397,54 @@
                 </div>
                 <span class="visual-caption">4 × 4 COST MATRIX · UNIQUE ASSIGNMENT</span>
               </div>
+
+              <div class="algorithm-deep-dive">
+                <div class="deep-dive-head">
+                  <span>IMPLEMENTATION / FIXED</span>
+                  <h4>从轮廓到唯一模板，再到可执行姿态</h4>
+                  <p>固定题并不是逐块贪心匹配。系统先得到完整 4×4 代价矩阵，再枚举唯一分配；只有整组代价最小且每片都通过三重门限，结果才被接受。</p>
+                </div>
+                <div class="deep-dive-grid">
+                  <section class="algorithm-note">
+                    <span>01 / PERIMETER</span>
+                    <h5>等弧长重采样</h5>
+                    <p>观测轮廓与模板都沿闭合周长均匀采 24 点，并统一绕行方向。循环移动模板采样序列，消除“从哪个顶点开始记录”的影响。</p>
+                    <div class="algorithm-formula">q<sub>k</sub> = C(kL / 24), &nbsp; k=0…23</div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>02 / ASSIGNMENT</span>
+                    <h5>全局唯一分配</h5>
+                    <p>先以 OpenCV matchShapes I1 得到形状代价 D<sub>shape</sub>，再在 4! 个排列中寻找总成本最低的双射，禁止多个碎片占用同一模板。</p>
+                    <div class="algorithm-formula">π* = arg min<sub>π</sub> Σᵢ D<sub>shape</sub>(Cᵢ,T<sub>π(i)</sub>)</div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>03 / REGISTRATION</span>
+                    <h5>无缩放刚体配准</h5>
+                    <p>质心对齐后，用点积与叉积求最佳旋转；误差除以模板均方半径归一化，因此不同尺寸的轮廓可以使用同一阈值判断。</p>
+                    <div class="algorithm-formula">E<sub>rigid</sub> = RMS(Rpᵢ−qᵢ) / r<sub>template</sub></div>
+                  </section>
+                  <section class="algorithm-note algorithm-note-gates">
+                    <span>04 / GATES</span>
+                    <h5>三重拒绝门限</h5>
+                    <dl class="threshold-list">
+                      <div><dt>D<sub>shape</sub></dt><dd>≤ 1.25</dd></div>
+                      <div><dt>E<sub>rigid</sub></dt><dd>≤ 0.45</dd></div>
+                      <div><dt>E<sub>area</sub></dt><dd>≤ 0.35</dd></div>
+                    </dl>
+                    <div class="algorithm-formula">D = D<sub>shape</sub> + 0.50E<sub>rigid</sub> + 0.35E<sub>area</sub></div>
+                  </section>
+                  <pre class="algorithm-code"><code># 先求整组唯一匹配，再逐片验证
+C[i, j] = matchShapes_I1(observed[i], template[j])
+assignment = min(permutations(4), key=sum_cost)
+
+for observed_i, template_j in assignment:
+    pose = rigid_registration(observed_i, template_j, samples=24)
+    reject_if(C[i,j] &gt; 1.25 or pose.error &gt; 0.45)
+    reject_if(area_error(observed_i, template_j) &gt; 0.35)
+
+emit(order, target_center, rotation, gap=1.0_mm)</code></pre>
+                </div>
+              </div>
             </article>
 
             <article
@@ -408,6 +483,68 @@
                 </div>
                 <span class="visual-caption">ANCHOR → JOIN → PRUNE → RECTANGLE</span>
               </div>
+
+              <div class="algorithm-deep-dive">
+                <div class="deep-dive-head">
+                  <span>IMPLEMENTATION / GEOMETRY SEARCH</span>
+                  <h4>把连续几何问题压缩成有限候选，再用深度优先搜索组合</h4>
+                  <p>搜索不会任意平移和旋转碎片。它只在“边与边反向重合”的离散候选上扩展，并用局部包围盒、重叠检测与矩形尺寸持续剪枝。</p>
+                </div>
+                <div class="deep-dive-grid">
+                  <section class="algorithm-note">
+                    <span>01 / ANCHOR</span>
+                    <h5>最大面积碎片固定为锚点</h5>
+                    <p>先固定面积最大的碎片，消去整个拼图任意平移和整体旋转的自由度。其余碎片只需描述相对锚点的刚体姿态。</p>
+                    <div class="algorithm-formula">a = arg maxᵢ Area(Pᵢ)</div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>02 / EDGE PAIRS</span>
+                    <h5>完整边与部分边同时枚举</h5>
+                    <p>忽略短于 8 mm 的边。长度差在 20% 内可直接拼接；边长比不超过 6.0 时仍尝试首端、中点和末端三种偏移，覆盖一条长边对应多条短边的切法。</p>
+                    <div class="algorithm-formula">δ<sub>L</sub>=|L₁−L₂| / max(L₁,L₂)</div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>03 / CANDIDATE ORDER</span>
+                    <h5>先探索更像接缝的候选</h5>
+                    <p>候选按边长差、端点内角、局部空洞、纹理差和有效接缝长度排序。较长、角度合理、包围盒紧凑的接缝优先进入 DFS。</p>
+                    <div class="algorithm-formula formula-multiline">P = E<sub>len</sub> + 0.65E<sub>angle</sub> + 0.18E<sub>tex</sub><br>+ 0.45G<sub>partial</sub> − 0.12L<sub>seam</sub>/√A</div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>04 / FINAL SCORE</span>
+                    <h5>矩形质量是五项联合评分</h5>
+                    <p>填充缺口权重最高；尺寸误差只惩罚长边 90–120 mm、短边 50–90 mm 之外的部分；外边界项检查每块碎片是否在 3.5 mm 容差内贴近最终矩形边界。任务二的纹理项恒为 0。</p>
+                    <div class="algorithm-formula formula-multiline">S = 5G<sub>fill</sub> + 1.8G<sub>size</sub> + 0.22G<sub>seam</sub><br>+ 0.55G<sub>outer</sub> + 0.4G<sub>texture</sub></div>
+                    <dl class="score-glossary">
+                      <div><dt>G<sub>fill</sub></dt><dd>max(0, (A<sub>box</sub>−ΣAᵢ) / ΣAᵢ)</dd></div>
+                      <div><dt>G<sub>size</sub></dt><dd>长、短边超出允许区间的归一化距离</dd></div>
+                      <div><dt>G<sub>seam</sub></dt><dd>已选择接缝的累计相对边长误差</dd></div>
+                      <div><dt>G<sub>outer</sub></dt><dd>没有边贴近矩形外框的碎片比例</dd></div>
+                    </dl>
+                  </section>
+                  <section class="algorithm-note algorithm-note-wide">
+                    <span>05 / PRUNING &amp; ACCEPTANCE</span>
+                    <h5>搜索预算和解质量同时受控</h5>
+                    <div class="search-limits">
+                      <div><b>24,000</b><span>最大节点</span></div>
+                      <div><b>56</b><span>单层分支</span></div>
+                      <div><b>16</b><span>保留候选</span></div>
+                      <div><b>3 s</b><span>搜索预算</span></div>
+                      <div><b>≤ 0.70</b><span>总分门限</span></div>
+                      <div><b>≤ 8%</b><span>填充缺口</span></div>
+                    </div>
+                    <p>碎片重叠立即拒绝；局部最小包围盒超过总碎片面积的 2.10 倍立即剪枝。候选中心按 1.5 mm、角度按 2° 量化去重。</p>
+                  </section>
+                  <pre class="algorithm-code"><code>anchor = largest_piece(pieces)
+dfs(layout={anchor}):
+    if all_placed: keep_if_rectangle(score(layout))
+    for join in ranked_edge_joins(layout):
+        if overlap(join, shrink=0.985): continue
+        if partial_box_area(join) &gt; 2.10 * total_area: continue
+        if seen(quantize(center=1.5_mm, angle=2_deg)): continue
+        dfs(layout + join)
+        stop_at(nodes=24000, branches=56, time=3_s)</code></pre>
+                </div>
+              </div>
             </article>
 
             <article
@@ -443,6 +580,53 @@
                   <span>S = S<sub>geometry</sub> +</span><b>0.4 S<sub>texture</sub></b>
                 </div>
                 <span class="visual-caption">LAB COLOR · GRADIENT CONTINUITY</span>
+              </div>
+
+              <div class="algorithm-deep-dive">
+                <div class="deep-dive-head">
+                  <span>IMPLEMENTATION / TEXTURE SEAM</span>
+                  <h4>不识别牌面点数，只判断切口两侧能否自然接续</h4>
+                  <p>任务三复用几何候选生成与 DFS；纹理描述子只负责重排几何可行的接缝，因此不会让花色噪声绕过重叠、尺寸和矩形约束。</p>
+                </div>
+                <div class="deep-dive-grid">
+                  <section class="algorithm-note">
+                    <span>01 / SAMPLE</span>
+                    <h5>24 个位置 × 3 层内部采样</h5>
+                    <p>沿每条边等距取 24 点，计算指向碎片内部的单位法线，并在 3、5.5、8 px 三个深度读取颜色和梯度，避免只采到黑色切边。</p>
+                    <div class="algorithm-formula">x<sub>k,d</sub> = e(k/24) + d·n<sub>inside</sub></div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>02 / DESCRIPTOR</span>
+                    <h5>五维接缝特征</h5>
+                    <p>三层 Lab 颜色取均值，叠加 Sobel 梯度强度，以及合并后的红色墨迹 / 暗色墨迹响应。每条边最终得到 24×5 的描述子。</p>
+                    <div class="algorithm-formula">f = [L̄, ā, b̄, |∇I|, ink<sub>red+dark</sub>]</div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>03 / REVERSE MATCH</span>
+                    <h5>反向对齐相接边</h5>
+                    <p>两条边拼接时方向相反，因此第二条描述子倒序后再比较。代价取全部采样点与公共维度的平均绝对差，并限制在 [0,1]。</p>
+                    <div class="algorithm-formula">E<sub>tex</sub> = clip(mean |F<sub>A</sub>−reverse(F<sub>B</sub>)|, 0, 1)</div>
+                  </section>
+                  <section class="algorithm-note">
+                    <span>04 / TWO WEIGHTS</span>
+                    <h5>候选排序与最终评分分工</h5>
+                    <p>纹理差以 0.18 权重影响候选探索顺序，以 0.40 权重进入完整布局总分；几何约束仍是硬门控，纹理只在可行解之间决胜。</p>
+                    <div class="algorithm-formula">P += 0.18E<sub>tex</sub> &nbsp; · &nbsp; S += 0.40ΣE<sub>tex</sub></div>
+                  </section>
+                  <section class="algorithm-note algorithm-note-wide">
+                    <span>05 / WHY IT IS ROBUST</span>
+                    <h5>不做字符分类，也不依赖完整牌面</h5>
+                    <p>碎片只露出局部数字、花色或留白时，牌面识别很容易失效；接缝连续性只比较切口邻域，既利用纹理信息，又保持对牌面内容和旋转方向的中立。</p>
+                  </section>
+                  <pre class="algorithm-code"><code>for edge in polygon.edges:
+    for k in range(24):
+        pixels = sample_inside(edge, k, depth=[3, 5.5, 8])
+        F[edge,k] = mean_Lab + gradient + red_dark_ink
+
+texture_cost = mean_abs(F[edge_a] - reverse(F[edge_b]))
+candidate_priority += 0.18 * texture_cost
+layout_score      += 0.40 * texture_cost</code></pre>
+                </div>
               </div>
             </article>
           </div>
