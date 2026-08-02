@@ -73,96 +73,76 @@
 
     <main id="main-content">
       <section class="hero section-shell">
-        <div class="hero-copy reveal">
-          <div class="kicker"><i></i> 2026 全国大学生电子设计竞赛 · E 题</div>
-          <h1>
-            让机器<br>
-            <span>理解一块拼图。</span>
-          </h1>
-          <p class="hero-lead">
-            看见碎片、推理组合、规划动作、驱动机构。我们在 Jetson Nano 上构建了一套
-            从单目视觉到 STM32 执行的完整拼图上位机，让随机散落的碎片在一次全局规划后自主归位。
-          </p>
-          <div class="hero-actions">
-            <a class="button button-primary" href="#algorithms">拆解核心算法 <span>↓</span></a>
-            <a
-              class="button button-secondary"
-              href="https://github.com/ling99LL/2026TI_CUP_E"
-              target="_blank"
-              rel="noreferrer"
-            >源码仓库 <span>↗</span></a>
+        <div class="hero-intro">
+          <div class="hero-heading reveal">
+            <div class="kicker"><i></i> 2026 全国大学生电子设计竞赛 · E 题</div>
+            <h1>
+              从一帧画面，<br>
+              <span>生成整套动作。</span>
+            </h1>
           </div>
-          <ul class="hero-notes" aria-label="项目关键特征">
-            <li><i></i> Classical CV</li>
-            <li><i></i> Global Planner</li>
-            <li><i></i> PZ2 / UART</li>
-          </ul>
+
+          <div class="hero-summary reveal">
+            <p class="hero-lead">
+              Jetson Nano 不是只把碎片框出来。它先建立毫米坐标系，再理解形状、求解组合、生成全局搬运计划，
+              最后把完整动作序列交给 STM32 连续执行。
+            </p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="#algorithms">拆解核心算法 <span>↓</span></a>
+              <a
+                class="button button-secondary"
+                href="https://github.com/ling99LL/2026TI_CUP_E"
+                target="_blank"
+                rel="noreferrer"
+              >源码仓库 <span>↗</span></a>
+            </div>
+            <ul class="hero-notes" aria-label="项目关键特征">
+              <li><i></i> Classical CV</li>
+              <li><i></i> Global Search</li>
+              <li><i></i> PZ2 / UART</li>
+            </ul>
+          </div>
         </div>
 
-        <div class="hero-visual reveal">
-          <div class="visual-meta">
-            <span><i></i> SYSTEM MODEL / LIVE LOGIC</span>
-            <span>JETSON NANO / C → P → M</span>
-          </div>
-          <div
-            class="synthetic-console"
-            role="img"
-            aria-label="抽象化的拼图上位机界面：左侧 SOURCE 碎片经规划路径移动到右侧 TARGET，右边展示任务状态与动作序列"
-          >
-            <div class="sc-head">
-              <div class="sc-title"><i></i><span>拼图装置</span><small>PUZZLE ASSEMBLY</small></div>
-              <div class="sc-status"><i></i><span>READY</span><b>02:00.0</b></div>
+        <ol class="hero-pathway reveal" aria-label="从视觉输入到机械执行的系统路径">
+          <li class="hero-stage hero-stage-vision">
+            <div class="hero-stage-index"><span>01</span><small>SEE</small></div>
+            <strong>看见</strong>
+            <p>手动纸框标定后，连续采集并融合 10 帧，稳定提取轮廓、质心与抓取点。</p>
+            <div class="stage-signal stage-signal-frames" aria-hidden="true">
+              <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
             </div>
-            <div class="sc-main">
-              <div class="sc-vision">
-                <div class="sc-label"><span>01 · LIVE VISION</span><b>10 FRAME FUSION</b></div>
-                <div class="sc-board">
-                  <div class="sc-zone sc-source"><span>SOURCE</span></div>
-                  <div class="sc-zone sc-target"><span>TARGET</span></div>
-                  <i class="sc-piece sc-piece-1" data-piece="P1"></i>
-                  <i class="sc-piece sc-piece-2" data-piece="P2"></i>
-                  <i class="sc-piece sc-piece-3" data-piece="P3"></i>
-                  <i class="sc-piece sc-piece-4" data-piece="P4"></i>
-                  <i class="sc-goal sc-goal-1"></i>
-                  <i class="sc-goal sc-goal-2"></i>
-                  <i class="sc-goal sc-goal-3"></i>
-                  <i class="sc-goal sc-goal-4"></i>
-                  <i class="sc-route sc-route-1"></i>
-                  <i class="sc-route sc-route-2"></i>
-                  <i class="sc-route sc-route-3"></i>
-                  <i class="sc-route sc-route-4"></i>
-                </div>
-                <div class="sc-vision-foot"><span>GEOMETRY</span><b>PIECES 4 / 4</b><span>PLAN READY</span></div>
-              </div>
-              <div class="sc-controls">
-                <div class="sc-label"><span>02 · MISSION</span><b>1 / 2 / 3</b></div>
-                <div class="sc-mode selected"><span>01</span><b>固定四片</b><small>50</small></div>
-                <div class="sc-mode"><span>02</span><b>未知纯白</b><small>20</small></div>
-                <div class="sc-mode"><span>03</span><b>扑克牌纹理</b><small>30</small></div>
-                <div class="sc-start">▶ <span>开始执行</span><small>SPACE</small></div>
-                <div class="sc-state">
-                  <span>CAPTURE</span><i></i><span>DETECT</span><i></i><span>PLAN</span><i></i><span>EXECUTE</span>
-                </div>
-                <div class="sc-actions">
-                  <div><span>01</span><b>P1 · MOVE X/Y</b><small>R +83°</small></div>
-                  <div><span>02</span><b>P3 · PICK / PLACE</b><small>R +32°</small></div>
-                  <div><span>03</span><b>P2 · MOVE X/Y</b><small>R −28°</small></div>
-                </div>
-              </div>
+          </li>
+          <li class="hero-stage hero-stage-solve">
+            <div class="hero-stage-index"><span>02</span><small>SOLVE</small></div>
+            <strong>理解</strong>
+            <p>按任务切换模板匹配、几何搜索与纹理连续性评分，求出唯一目标布局。</p>
+            <div class="stage-signal stage-signal-geometry" aria-hidden="true">
+              <i></i><i></i><i></i><i></i>
             </div>
-            <div class="sc-metrics">
-              <div><span>PIECES</span><b>4 / 4</b></div>
-              <div><span>GEOMETRY</span><b>0.18</b></div>
-              <div><span>SERIAL</span><b>ACTUATION</b></div>
-              <div><span>PLAN</span><b>READY</b></div>
+          </li>
+          <li class="hero-stage hero-stage-plan">
+            <div class="hero-stage-index"><span>03</span><small>PLAN</small></div>
+            <strong>规划</strong>
+            <p>一次完成所有碎片的放置顺序、旋转角与 X / Y 分轴运动，形成原子动作表。</p>
+            <div class="stage-signal stage-signal-plan" aria-hidden="true">
+              <span>MOVE X</span><i></i><span>PICK</span><i></i><span>PLACE</span>
             </div>
-          </div>
-          <div class="floating-stat floating-stat-a">
-            <small>VISION PIPELINE</small><strong>10 帧融合</strong>
-          </div>
-          <div class="floating-stat floating-stat-b">
-            <small>MOTION PLAN</small><strong>一次生成</strong>
-          </div>
+          </li>
+          <li class="hero-stage hero-stage-move">
+            <div class="hero-stage-index"><span>04</span><small>MOVE</small></div>
+            <strong>执行</strong>
+            <p>计划经 PZ2 v3 整包下发；STM32 回传 ACK 与真实进度，机构连续完成搬运。</p>
+            <div class="stage-signal stage-signal-motion" aria-hidden="true">
+              <i></i><span>ACTUATION</span><b>→</b>
+            </div>
+          </li>
+        </ol>
+
+        <div class="hero-manifest reveal" role="group" aria-label="系统输入、决策与输出">
+          <p><span>INPUT</span> USB CAMERA · 1280 × 720</p>
+          <p><span>DECISION</span> CV · GEOMETRY · GLOBAL SEARCH</p>
+          <p><span>OUTPUT</span> STM32 · CH340 · ACTUATION</p>
         </div>
       </section>
 
@@ -584,67 +564,79 @@
       </section>
 
       <section class="interface-section">
-        <div class="section-shell interface-grid">
-          <div class="interface-copy reveal">
-            <span class="section-number">06 / OPERATOR UI</span>
-            <h2>比赛现场，一眼知道系统正在做什么。</h2>
-            <p>
-              本机浏览器控制台不是简单的“开始按钮”：实时画面叠加 SOURCE / TARGET、碎片编号、抓取点、
-              目标轮廓与搬运路径；右侧同步展示任务模式、状态机、动作序列、串口状态和系统遥测。
-            </p>
-            <ul class="feature-list">
-              <li><i>01</i><span><b>三种任务一键切换</b>固定四片 / 未知纯白 / 扑克牌纹理</span></li>
-              <li><i>02</i><span><b>仅视觉规划预览</b>不发送串口，也能先检查识别与路径</span></li>
-              <li><i>03</i><span><b>动作级实时反馈</b>当前碎片、坐标、旋转角度与执行阶段</span></li>
-              <li><i>04</i><span><b>赛场快捷操作</b>数字键选题，空格启动，Esc 停止</span></li>
-            </ul>
-            <div class="local-note">
-              <span>LOCAL CONTROL ONLY</span>
-              <p>真实控制台仅监听 Jetson 本机 <code>127.0.0.1:8080</code>；本页面用于公开介绍，不连接机械机构。</p>
+        <div class="section-shell operator-layout">
+          <div class="operator-heading reveal">
+            <div>
+              <span class="section-number">06 / OPERATOR LOGIC</span>
+              <h2>不是摆一张界面图，<br>而是把决策过程摊开。</h2>
             </div>
+            <p>
+              赛场操作只保留真正影响判断的信息：看见了什么、选择哪项任务、计划是否可信、机构执行到哪一步。
+              每一层都有明确反馈，也都能在发送串口前独立检查。
+            </p>
           </div>
 
-          <div
-            class="interface-frame reveal"
-            role="img"
-            aria-label="拼图上位机控制台的信息架构示意，包括实时视觉、任务选择、状态机、动作序列与系统遥测"
-          >
-            <div class="blueprint-head">
-              <span><i></i> JETSON PUZZLE / OPERATOR CONSOLE</span>
-              <div><b>READY</b><strong>02:00.0</strong></div>
-            </div>
-            <div class="blueprint-grid">
-              <section class="blueprint-vision">
-                <div class="blueprint-title"><span>01</span><b>实时视觉</b><small>LIVE VISION / PATH OVERLAY</small></div>
-                <div class="blueprint-board">
-                  <span class="bp-source">SOURCE</span><span class="bp-target">TARGET</span>
-                  <i class="bp-split"></i>
-                  <i class="bp-piece bp-piece-a"></i><i class="bp-piece bp-piece-b"></i>
-                  <i class="bp-piece bp-piece-c"></i><i class="bp-piece bp-piece-d"></i>
-                  <i class="bp-target-shape bp-target-a"></i><i class="bp-target-shape bp-target-b"></i>
-                  <i class="bp-target-shape bp-target-c"></i><i class="bp-target-shape bp-target-d"></i>
-                  <i class="bp-path bp-path-a"></i><i class="bp-path bp-path-b"></i>
-                  <i class="bp-path bp-path-c"></i><i class="bp-path bp-path-d"></i>
-                </div>
-                <div class="blueprint-telemetry">
-                  <div><span>PIECES</span><b>4</b></div><div><span>SCORE</span><b>0.18</b></div>
-                  <div><span>PLANNER</span><b>READY</b></div><div><span>SERIAL</span><b>ONLINE</b></div>
-                </div>
-              </section>
-              <aside class="blueprint-control">
-                <div class="blueprint-title"><span>02</span><b>选择任务</b><small>SELECT MISSION</small></div>
-                <div class="bp-task active"><span>01</span><b>固定四片</b><small>50 分</small></div>
-                <div class="bp-task"><span>02</span><b>未知纯白</b><small>20 分</small></div>
-                <div class="bp-task"><span>03</span><b>扑克牌纹理</b><small>30 分</small></div>
-                <div class="bp-start"><span>▶</span><b>开始执行</b><small>START / SPACE</small></div>
-                <div class="bp-state-title"><span>STATE MACHINE</span><b>PLAN READY</b></div>
-                <div class="bp-state-rail"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-                <div class="bp-plan-row"><span>01</span><b>MOVE X → MOVE Y</b><small>P1</small></div>
-                <div class="bp-plan-row"><span>02</span><b>PICK → ROTATE</b><small>P1</small></div>
-                <div class="bp-plan-row"><span>03</span><b>MOVE X → PLACE</b><small>P1</small></div>
-              </aside>
-            </div>
-            <div class="blueprint-foot"><span>CAMERA / ONLINE</span><span>STM32 / ACTUATION</span><span>HDMI AUDIO / READY</span></div>
+          <div class="operator-grid">
+            <article class="operator-card operator-card-vision reveal">
+              <div class="operator-card-index"><span>01</span><small>VISUAL FIRST</small></div>
+              <h3>先确认系统看见了什么</h3>
+              <p>
+                实时画面叠加 SOURCE / TARGET、碎片编号、抓取点、目标轮廓与搬运路径。
+                视觉结果和运动结果使用同一毫米坐标系，不再依赖操作员猜测。
+              </p>
+              <ul class="operator-legend" aria-label="实时视觉叠加内容">
+                <li><i></i><span>SOURCE</span><b>待抓取区域</b></li>
+                <li><i></i><span>TARGET</span><b>目标放置区域</b></li>
+                <li><i></i><span>PICK</span><b>安全抓取点</b></li>
+                <li><i></i><span>PATH</span><b>分轴搬运路径</b></li>
+              </ul>
+            </article>
+
+            <article class="operator-card operator-card-mission reveal">
+              <div class="operator-card-index"><span>02</span><small>ONE KEY / ONE TASK</small></div>
+              <h3>三项任务，一键切换</h3>
+              <ol class="mission-list">
+                <li><span>1</span><b>固定四片</b><small>TEMPLATE</small></li>
+                <li><span>2</span><b>未知纯白</b><small>GEOMETRY</small></li>
+                <li><span>3</span><b>扑克牌纹理</b><small>TEXTURE</small></li>
+              </ol>
+            </article>
+
+            <article class="operator-card operator-card-state reveal">
+              <div class="operator-card-index"><span>03</span><small>STATE VISIBLE</small></div>
+              <h3>状态变化必须能被追踪</h3>
+              <ol class="operator-state-flow">
+                <li><span>CAPTURE</span><small>采集</small></li>
+                <li><span>DETECT</span><small>识别</small></li>
+                <li><span>PLAN</span><small>规划</small></li>
+                <li><span>UPLOAD</span><small>下发</small></li>
+                <li><span>EXECUTE</span><small>执行</small></li>
+              </ol>
+              <p>当前碎片、坐标、旋转角、动作序号、串口 ACK 与机构进度同步更新。</p>
+            </article>
+
+            <article class="operator-card operator-card-preview reveal">
+              <div class="operator-card-index"><span>04</span><small>PLAN BEFORE MOVE</small></div>
+              <h3>先预览整套方案，再让机构动作</h3>
+              <p>“仅规划”模式完整运行识别与路径生成，但保持 <strong>NO SERIAL TX</strong>，便于赛前检查结果。</p>
+              <ol class="preview-actions" aria-label="单片碎片的原子动作顺序">
+                <li>MOVE X</li><li>MOVE Y</li><li>PICK</li><li>ROTATE</li>
+                <li>MOVE X</li><li>MOVE Y</li><li>PLACE</li><li>ROTATE 0</li>
+              </ol>
+            </article>
+
+            <aside class="operator-local reveal">
+              <div>
+                <span>LOCAL CONTROL ONLY</span>
+                <p>真实控制服务仅监听 Jetson 本机 <code>127.0.0.1:8080</code>；公开页面不连接机械机构。</p>
+              </div>
+              <ul aria-label="赛场快捷键">
+                <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><span>选择任务</span></li>
+                <li><kbd>P</kbd><span>仅规划</span></li>
+                <li><kbd>Space</kbd><span>开始</span></li>
+                <li><kbd>Esc</kbd><span>停止</span></li>
+              </ul>
+            </aside>
           </div>
         </div>
       </section>
