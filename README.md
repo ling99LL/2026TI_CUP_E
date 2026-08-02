@@ -3,6 +3,16 @@
 这是根据 2026 年全国大学生电子设计竞赛江苏赛区 E 题与
 `JETSON_NANO_PUZZLE_SYSTEM_DESIGN.md` 实现的 Jetson Nano 本机工程。
 
+## 项目效果
+
+![Jetson Nano 拼图装置运行效果](docs/images/puzzle-system-demo.png)
+
+上图展示了不同碎片数量与形状下的视觉识别、抓取点、旋转角度和搬运路径规划效果。
+
+## 赛题资料
+
+- [E 题：拼图装置（PDF）](docs/E题_拼图装置.pdf)
+
 工程提供：
 
 - 三种任务模式：固定四片、未知纯白几何、扑克牌纹理。
